@@ -104,14 +104,14 @@ export async function mountLeave(root,mode,integrate,settlement){
     leaseTimer=setTimeout(async()=>{
       if(closed||renewing||!auth.currentUser||!journalAuth?.currentUser)return;
       renewing=true;
-      try{await exchange();}catch{if(!closed){await signOutAll();showLogin('登入已逾時或帳號已停用，請重新登入。');}}
+      try{await exchange(true);}catch{if(!closed){await signOutAll();showLogin('登入已逾時或帳號已停用，請重新登入。');}}
       finally{renewing=false;}
     },Math.max(500,until-Date.now()-90_000));
   }
-  async function exchange(){
+  async function exchange(forceRefresh){
     if(closed||!journalAuth?.currentUser)throw Error('請重新登入教室日誌帳號。');
     const current=journalAuth.currentUser,started=loginRev;
-    const idToken=await current.getIdToken(true);
+    const idToken=await current.getIdToken(forceRefresh);
     const response=await fetch(cfg.journalExchangeUrl,{method:'POST',headers:{Authorization:'Bearer '+idToken},
       credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
     if(!response.ok)throw Error(response.status===401?'帳號未開通請假或需要更新教室日誌密碼，請洽主管。':'驗證服務暫時無法連線，請稍後再試。');
@@ -136,10 +136,13 @@ export async function mountLeave(root,mode,integrate,settlement){
       password.value='';
       if(!/^[a-z0-9_-]{3,64}$/.test(userId)||!pw)throw Error('請輸入有效的教室日誌帳號和密碼。');
       try{
+        say('正在核對教室日誌帳號…');
         const login=await get(fs.doc(journalDb,'logins',userId)),email=login.data()?.authEmail;
         if(typeof email!=='string'||!email.endsWith('@bhcs.local')||email==='admin@bhcs.local')throw Error('帳號或密碼不正確。');
         await au.signInWithEmailAndPassword(journalAuth,email,pw);
-        await exchange();
+        say('正在驗證請假入口權限…');
+        // The password sign-in just issued a fresh token. Renewal still forces a refresh.
+        await exchange(false);
       }catch(err){
         await signOutAll();
         if(err?.code?.startsWith('auth/'))throw Error('帳號或密碼不正確，或登入暫時受限。');
