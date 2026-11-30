@@ -1,3 +1,4 @@
+import {submitFormalLeave} from './formal-submit.mjs';
 import {datesBetween,elapsedMinutes,occupiedMessage} from './request-dates.mjs';
 const sdk='https://www.gstatic.com/firebasejs/10.12.2/';
 const types={annual:'特休',personal:'一般事假',sick:'普通傷病假',family:'家庭照顧假',carePersonal:'照顧家人事假',paidLeave:'婚／喪／公假',menstrual:'生理假',protectedSick:'其他不扣全勤病假（由主管核對）'};
@@ -321,13 +322,18 @@ export async function mountLeave(root,mode,integrate,settlement){
         }else if(occupied){warns.textContent='';}
         const bytes=file.file()?await jpeg(file.file()):null;
         if(!alive(token))return;
-        if(!docIds.length){docIds=entries.map(()=>fs.doc(requests));submittedJson=payload;}
-        const batch=fs.writeBatch(db);
-        for(const [i,doc] of docIds.entries()){
-          batch.set(doc,{...entries[i],createdAt:sent()});
-          if(bytes)batch.set(proof(doc.id),{jpeg:fs.Bytes.fromUint8Array(bytes),createdAt:sent()});
+        if(member.formalPayroll===true){
+          await submitFormalLeave({endpoint:cfg.journalExchangeUrl.replace(/exchangeJournalLogin$/,'submitFormalLeave'),user,
+            dates:chosen,type:type.value,start:partial?start.value:'',end:partial?end.value:'',bytes});
+        }else{
+          if(!docIds.length){docIds=entries.map(()=>fs.doc(requests));submittedJson=payload;}
+          const batch=fs.writeBatch(db);
+          for(const [i,doc] of docIds.entries()){
+            batch.set(doc,{...entries[i],createdAt:sent()});
+            if(bytes)batch.set(proof(doc.id),{jpeg:fs.Bytes.fromUint8Array(bytes),createdAt:sent()});
+          }
+          await batch.commit();
         }
-        await batch.commit();
       }
       docIds=[];submittedJson='';
       f.reset();mode.onchange();attach.open=false;dateChanged();summary.textContent='先選開始日期。';
