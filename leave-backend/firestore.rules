@@ -61,7 +61,9 @@ service cloud.firestore {
     match /leaveRequests/{id} {
       allow get: if canRead(resource.data.owner);
       allow list: if request.query.limit <= 200 && canRead(resource.data.owner);
-      allow create: if staff() && id.matches('[A-Za-z0-9]{20}') && validNew(request.resource.data);
+      // Formal intake is atomic and exclusive to submitFormalLeave; test intake remains direct.
+      allow create: if staff() && member().get('formalPayroll',false) != true
+        && id.matches('[A-Za-z0-9]{20}') && validNew(request.resource.data);
       allow update: if (staff() && resource.data.owner == request.auth.uid
           && resource.data.status in ['pending','needsProof'] && request.resource.data.status == 'withdrawn'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','withdrawnAt'])

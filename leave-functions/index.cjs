@@ -91,3 +91,13 @@ exports.checkLeaveDates=onRequest({
   res.status(200).json({dates});
  }catch{res.status(503).end();}
 });
+
+const {FieldValue}=require('firebase-admin/firestore');
+const {makeFormalRequestHandler}=require('./formal-request.cjs');
+// Dedicated write runtime, separate from the read-only journal exchange identity.
+exports.submitFormalLeave=onRequest({
+ region:'asia-east1',serviceAccount:'leave-submit-runtime@bhcs-leave.iam.gserviceaccount.com',maxInstances:1,minInstances:0,cpu:'gcf_gen1',concurrency:1,memory:'256MiB',timeoutSeconds:30
+},makeFormalRequestHandler({
+ db,verifyToken:token=>getAuth(staffApp).verifyIdToken(token),serverTimestamp:()=>FieldValue.serverTimestamp(),
+ allowedOrigin:staffOrigin,enabled:()=>(process.env.GCLOUD_PROJECT??process.env.GOOGLE_CLOUD_PROJECT)===targetProject
+}));
