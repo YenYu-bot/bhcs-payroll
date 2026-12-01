@@ -16,9 +16,12 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
         page.goto(url)
         page.evaluate('async () => { await storageReady; }')
-        page.once('dialog', lambda d: d.accept())
+        def accept_setup(dialog):
+            dialog.accept()
+        page.on('dialog', accept_setup)
         page.get_by_role('button', name='建立全新空白資料').click()
         expect(page.locator('#storageSetup')).to_be_hidden()
+        page.remove_listener('dialog', accept_setup)
         page.evaluate("""() => {
           const e={id:'SYN',name:'合成員工',payType:'monthly',base:36000,hire:'2024-01-01',sched:defaultSched()};
           e.sched.d3={type:'work',start:'09:00',end:'17:00'};
