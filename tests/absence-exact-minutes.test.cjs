@@ -3,7 +3,8 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 const src=html.split('<script>')[1].split('</script>')[0];
 const nodes=new Map(),get=id=>nodes.get(id)||nodes.set(id,{value:'',style:{},innerHTML:'',classList:{add(){},remove(){}},addEventListener(){},appendChild(){},querySelector(){return null;}}).get(id);
-const c=vm.createContext({document:{getElementById:get,createElement:()=>get('created'),addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(){}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,Intl,location:{origin:'http://127.0.0.1'}});
+let approve=true,dialog='';
+const c=vm.createContext({confirm:message=>{dialog=message;return approve;},document:{getElementById:get,createElement:()=>get('created'),addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(){}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,Intl,location:{origin:'http://127.0.0.1'}});
 vm.runInContext(src.slice(0,src.indexOf('function bootUI()')),c);
 const run=s=>vm.runInContext(s,c),json=s=>JSON.parse(run('JSON.stringify('+s+')'));
 get('pYear').value='2026';get('pMonth').value='11';
@@ -12,6 +13,7 @@ localDB.ready=true;let writes=0;
 save=()=>writes++;addLog=toast=()=>{};
 const e={id:'synthetic',name:'合成測試',payType:'monthly',base:36000,perfect:0,hire:'2024-01-01',sched:defaultSched(),leaveSystem:'anniv'};
 state.employees=[e];state.settings.absUnit=30;
+e.sched.d3={type:'work',start:'09:00',end:'17:00'};
 const date='2026-11-04',r=mrec(e.id);
 r.lateEvents=[{date,late:10,early:81}];
 openAbs();
@@ -39,3 +41,38 @@ assert.equal(run('r.absChoice[date].hours*60'),112);
 const before=run('writes');run("r.lateEvents=[];setAbs(e.id,'part',date,-1,'personal')");assert.equal(run('writes'),before);
 assert.doesNotMatch(html,/id="absUnit"/);
 console.log('PASS actual absence minutes: 88/91/112, legacy drafts, pay and balances, no duplicate lateness, frozen snapshots.');
+
+run("r.absChoice={};r.lateEvents=[{date,late:60,early:0}];openAbs()");
+assert.equal(run("absenceItems(e,r).length"),0); // Existing <=60-minute lateness stays unchanged.
+run("r.lateEvents=[{date,late:59,early:61}];openAbs()");
+assert.match(get('absBody').innerHTML,/特休核定（員工已申請）/);
+approve=false;
+run("setAbs(e.id,'part',date,-1,'annual')");
+assert.match(dialog,/120 分鐘.*本人已申請/);
+assert.equal(run("r.absChoice[date]"),undefined);
+approve=true;
+run("setAbs(e.id,'part',date,-1,'annual')");
+assert.equal(run("dayAgg(e,r).leaveH.annual*60"),120);
+assert.equal(run("absencePendingManual(e,r).length"),0);
+run("r.lateEvents=[{date,late:0,early:121}];openAbs()");
+assert.match(get('absBody').innerHTML,/待人工審批/);
+assert.equal(run("dayAgg(e,r).leaveH.annual*60"),0); // Old quick approval cannot consume leave.
+assert.equal(run("lateRaw(e,r).totalMin"),0); // No fallback to late deductions while pending.
+assert.match(run("payrollBlockReason(computeLive(e,'2026-11',r))"),/121 分鐘.*尚未完成逐日人工審批/);
+assert.equal(run("setConfirm(e.id,true)"),false);
+run("setAbs(e.id,'part',date,-1,'personal')");
+assert.equal(run("r.absChoice[date].type"),'annual');
+approve=false;
+run("reviewAbs(e.id,'part',date,-1,'personal')");
+assert.equal(run("absencePendingManual(e,r).length"),1);
+approve=true;
+run("reviewAbs(e.id,'part',date,-1,'personal')");
+assert.equal(run("Math.round(dayAgg(e,r).leaveH.personal*60)"),121);
+assert.equal(run("absencePendingManual(e,r).length"),0);
+run("r.lateEvents=[{date,late:1,early:120}]"); // Same total, different punches require reapproval.
+assert.equal(run("absencePendingManual(e,r).length"),1);
+run("r.absChoice={};r.lateEvents=[{date,late:0,early:120}];e.priorUsed=10;e.priorAsOf='2026-10-01'");
+run("setAbs(e.id,'part',date,-1,'annual')");
+assert.equal(run("r.absChoice[date]"),undefined);
+assert.equal(run("dayAgg(e,r).leaveH.personal"),0);
+console.log('PASS approval routing: 60/120/121 thresholds, affirmative consent, available leave, confirmed payroll gate, evidence changes.');
