@@ -1,0 +1,50 @@
+"""Synthetic offline browser check. Run: python3 tests/absence-approval-browser.py."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from os import environ
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=ROOT)) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{server.server_port}/'
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=environ.get('CHROMIUM_PATH'), args=['--no-sandbox'])
+        page = browser.new_page()
+        page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
+        page.goto(url)
+        page.evaluate('async () => { await storageReady; }')
+        page.once('dialog', lambda d: d.accept())
+        page.get_by_role('button', name='建立全新空白資料').click()
+        expect(page.locator('#storageSetup')).to_be_hidden()
+        page.evaluate("""() => {
+          const e={id:'SYN',name:'合成員工',payType:'monthly',base:36000,hire:'2024-01-01',sched:defaultSched()};
+          e.sched.d3={type:'work',start:'09:00',end:'17:00'};
+          state.employees=[e];
+          $('pYear').value='2026';$('pMonth').value='11';
+          const r=mrec(e.id);
+          r.lateEvents=[{date:'2026-11-04',late:120,early:0},{date:'2026-11-05',late:121,early:0}];
+        }""")
+        page.locator('#stepNav [data-v=att]').click()
+        page.locator('#absBtn').click()
+        quick=page.locator('#absBody tr').filter(has_text='共 120 分')
+        manual=page.locator('#absBody tr').filter(has_text='共 121 分')
+        expect(quick).to_contain_text('特休核定（員工已申請）')
+        expect(manual).to_contain_text('待人工審批')
+        page.once('dialog', lambda d: d.dismiss())
+        quick.locator('select').select_option('annual')
+        expect(quick.locator('select')).to_have_value('')
+        page.once('dialog', lambda d: d.accept())
+        quick.locator('select').select_option('annual')
+        expect(quick.locator('td').last).to_have_text('120 分鐘')
+        assert page.evaluate("() => compute(emp('SYN'),'2026-11').settlementBlocked")
+        page.once('dialog', lambda d: d.accept())
+        manual.locator('select').select_option('personal')
+        expect(manual).to_contain_text('已人工審批')
+        expect(manual.locator('td').last).to_have_text('121 分鐘')
+        assert not page.evaluate("() => compute(emp('SYN'),'2026-11').settlementBlocked")
+        browser.close()
+    server.shutdown()
+print('PASS Chromium: 120-minute optional special leave; 121-minute manual review blocks payroll until approval.')
