@@ -16,21 +16,21 @@ state.employees=[e];state.settings.absUnit=30;
 e.sched.d3={type:'work',start:'09:00',end:'17:00'};
 const date='2026-11-04',r=mrec(e.id);
 r.lateEvents=[{date,late:10,early:81}];
-openAbs();
+openAbs(false,'annual');
 `);
 assert.match(get('absBody').innerHTML,/若請假計 91 分鐘/);
 run("setAbs(e.id,'part',date,-1,'personal',180)"); // Never trust a caller-supplied minute count.
 assert.deepEqual(json('[r.absChoice[date],Math.round(dayAgg(e,r).leaveH.personal*60),lateRaw(e,r).totalMin,writes]'),[{type:'personal',hours:91/60,min:91},91,0,1]);
 assert.match(get('absBody').innerHTML,/>91 分鐘</);
 assert.equal(run("computeLive(e,'2026-11',r).deducts.find(row=>row[0]==='事假扣薪')?.[1]"),228);
-run("r.absChoice[date]={type:'annual',hours:2,min:91};openAbs()");
+run("r.absChoice[date]={type:'annual',hours:2,min:91};openAbs(false,'annual')");
 assert.match(get('absBody').innerHTML,/>91 分鐘</);
 assert.deepEqual(json("[(dayAgg(e,r).annualItems[0].hours*60),leaveDeskEntries(e.id)[0].hours*60,writes]"),[91,91,1]);
 run("r.absChoice[date]={type:'sick',hours:2,min:91}");
 assert.equal(run('monthLeave(e,r).sick*60'),91);
 run("r.absChoice[date]={type:'menstrual',hours:2,min:91}");
 assert.equal(run("menstrualAllocation(e,'2026-11',r).dates[0].hours*60"),91);
-run("r.confirmed=true;r.snapshot={net:12345};openAbs();setAbs(e.id,'part',date,-1,'personal')");
+run("r.confirmed=true;r.snapshot={net:12345};openAbs(false,'annual');setAbs(e.id,'part',date,-1,'personal')");
 assert.equal(run('dayAgg(e,r).leaveH.menstrual*60'),120);
 assert.equal(run("compute(e,'2026-11').net"),12345);
 assert.equal(run('writes'),1);
@@ -42,19 +42,19 @@ const before=run('writes');run("r.lateEvents=[];setAbs(e.id,'part',date,-1,'pers
 assert.doesNotMatch(html,/id="absUnit"/);
 console.log('PASS actual absence minutes: 88/91/112, legacy drafts, pay and balances, no duplicate lateness, frozen snapshots.');
 
-run("r.absChoice={};r.lateEvents=[{date,late:0,early:0}];openAbs()");
+run("r.absChoice={};r.lateEvents=[{date,late:0,early:0}];openAbs(false,'annual')");
 assert.equal(run("absenceItems(e,r).length"),0);
 for(const minutes of [1,15,59,60,61]){
-  run(`r.lateEvents=[{date,late:${minutes},early:0}];openAbs()`);
+  run(`r.absChoice={};r.lateEvents=[{date,late:${minutes},early:0}];openAbs(false,'annual')`);
   assert.equal(run("absenceItems(e,r)[0].needsManual"),false);
-  assert.match(get('absBody').innerHTML,/特休核定（員工已申請）/);
+  assert.match(get('absBody').innerHTML,/>核定特休</);
   run("setAbs(e.id,'part',date,-1,'annual')");
   assert.equal(run("r.absChoice[date].min"),minutes);
   assert.equal(run("lateRaw(e,r).totalMin"),0);
 }
 run("r.absChoice={}");
-run("r.lateEvents=[{date,late:59,early:61}];openAbs()");
-assert.match(get('absBody').innerHTML,/特休核定（員工已申請）/);
+run("r.lateEvents=[{date,late:59,early:61}];openAbs(false,'annual')");
+assert.match(get('absBody').innerHTML,/>核定特休</);
 approve=false;
 run("setAbs(e.id,'part',date,-1,'annual')");
 assert.match(dialog,/120 分鐘.*本人已申請/);
@@ -85,3 +85,12 @@ run("setAbs(e.id,'part',date,-1,'annual')");
 assert.equal(run("r.absChoice[date]"),undefined);
 assert.equal(run("dayAgg(e,r).leaveH.personal"),0);
 console.log('PASS approval routing: 1/60/120/121 boundaries, affirmative consent, available leave, confirmed payroll gate, evidence changes.');
+
+run("r.lateEvents=[{date:'2026-11-04',late:91,early:0},{date:'2026-11-05',late:121,early:0}];openAbs()");
+assert.match(get('absBody').innerHTML,/共 121 分/);
+assert.doesNotMatch(get('absBody').innerHTML,/共 91 分/);
+run("openAbs(false,'annual');absBtnText()");
+assert.match(get('absBody').innerHTML,/>核定特休</);
+assert.doesNotMatch(get('absBody').innerHTML,/<select|共 121 分/);
+assert.match(get('absAnnualBtn').textContent,/1 筆待處理/);
+assert.match(get('absBtn').textContent,/1 筆待處理/);
