@@ -40,18 +40,28 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.locator('#absModal').get_by_role('button', name='完成').click()
         page.locator('#absAnnualBtn').click()
         expect(page.locator('#absTitle')).to_have_text('120 分鐘內特休核定')
+        expect(page.locator('#absHelp')).to_contain_text('不用逐筆確認或另送假單')
         expect(page.locator('#absBody tr')).to_have_count(2)
         expect(page.locator('#absBody select')).to_have_count(0)
         first=page.locator('#absBody tr').filter(has_text='共 1 分）')
         quick=page.locator('#absBody tr').filter(has_text='共 120 分')
-        page.once('dialog', lambda d: d.accept())
+        def confirm_annual(dialog):
+            assert '本人已同意' in dialog.message
+            assert '不需另送假單' in dialog.message
+            dialog.accept()
+        page.once('dialog', confirm_annual)
         first.get_by_role('button', name='核定特休', exact=True).click()
         expect(first.locator('td').last).to_have_text('1 分鐘')
+        first.get_by_role('button',name='撤回').click()
         page.once('dialog', lambda d: d.dismiss())
         quick.get_by_role('button', name='核定特休', exact=True).click()
         expect(quick.get_by_role('button', name='核定特休', exact=True)).to_be_visible()
-        page.once('dialog', lambda d: d.accept())
-        quick.get_by_role('button', name='核定特休', exact=True).click()
+        def confirm_batch(dialog):
+            assert '最多 2 筆' in dialog.message
+            dialog.accept()
+        page.once('dialog', confirm_batch)
+        page.locator('#absBatchAnnual').click()
+        expect(first.locator('td').last).to_have_text('1 分鐘')
         expect(quick.locator('td').last).to_have_text('120 分鐘')
         expect(quick).to_contain_text('已核定特休')
         assert page.evaluate("() => compute(emp('SYN'),'2026-11').settlementBlocked")
