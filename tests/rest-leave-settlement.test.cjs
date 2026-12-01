@@ -18,7 +18,7 @@ function fixture({work=true,academic=false,noBalance=false}={}){
   if(noBalance){e.hire='2026-07-01';}
   e.sched.d6={type:'rest',start:'09:00',end:'12:00'};
   e.sched.d1={type:'work',start:'09:00',end:'18:00'};
-  state.employees.push(e);
+  state.employees.push(e);state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:e.id}};
   if(work){
     const headers=['員工編號','中文姓名','日期','打卡','備註'];
     ingestRows([headers,[e.empNo,e.name,sat,'09:00',''],['','',sat,'10:00','WH=01H00']],'synthetic.xlsx');
