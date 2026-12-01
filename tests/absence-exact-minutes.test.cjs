@@ -119,3 +119,23 @@ assert.equal(run("r.absChoice[date].min"),6);
 run("quickAnnualExcluded(e.id,true);quickAnnualBatch()");
 assert.equal(run("Object.keys(r.absChoice).length"),0);
 console.log('PASS batch: draft-only, no rounding, idempotent, insufficient balance and opt-out skip; stale data blocks and can be reversed.');
+// Cross-month reserve: recorded leave takes priority over an earlier new batch.
+run(`
+state.employees=[e];e.priorUsed=10-60/(60*HPD);e.lateePolicy='deduct';
+r.quickAnnualExcluded=false;r.absChoice={};
+r.lateEvents=[{date,late:45}];
+const dec=mrec(e.id,'2026-12');dec.annualEvents=[{date:'2026-12-20',hours:0.5}];
+quickAnnualBatch();
+`);
+assert.equal(run("Object.keys(r.absChoice).length"),0);
+assert.equal(run("Math.round(leaveStatus(e,refXFor(e,'2026-12')).periods.at(-1).remaining*HPD*60)"),30);
+assert.equal(run("leaveStatus(e,refXFor(e,'2026-12')).partialShort['2026-12']"),undefined);
+run("r.lateEvents=[{date,late:30}];quickAnnualBatch()");
+assert.equal(run("r.absChoice[date].min"),30);
+assert.equal(run("Math.round(leaveStatus(e,refXFor(e,'2026-12')).periods.at(-1).remaining*HPD*60)"),0);
+// December earns a new independent grant, so November need not reserve it.
+run("r.absChoice={};e.hire='2024-12-01';e.priorUsed=7-60/(60*HPD);r.lateEvents=[{date,late:45}];dec.confirmed=true;dec.snapshot={net:12345};quickAnnualBatch()");
+assert.equal(run("r.absChoice[date].min"),45);
+assert.equal(run("leaveStatus(e,refXFor(e,'2026-12')).partialShort['2026-12']"),undefined);
+assert.equal(run("compute(e,'2026-12').net"),12345);
+console.log('PASS batch: booked leave retained across months, exact fit allowed, and anniversary/new grants and confirmed snapshots preserved.');
