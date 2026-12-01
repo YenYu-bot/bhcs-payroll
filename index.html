@@ -4111,15 +4111,21 @@ function quickAnnualBatch(){
   if(!batch.length){toast('沒有符合條件的待抵充紀錄。');return;}
   if(!confirm(ym+' 最多 '+batch.length+' 筆。確認適用日期員工已自願簽署、當月未撤回或另有指示，且無補休可抵？僅將正常工作日的實際分鐘抵充特休；不動已確認薪資。'))return;
   let applied=0,held=0;
+  const throughMonth=new Map();
+  // Existing leave can already be recorded in a subsequent payroll month. Reuse
+  // the entitlement engine across that horizon, including anniversary and carry.
+  for(const key of Object.keys(state.months).sort())if(key>ym){
+    for(const id of Object.keys(state.months[key]||{}))throughMonth.set(id,key);
+  }
   for(const {e,r,x} of batch){
     if(r.days.some(d=>normDate(d.date)===x.date&&(d.leaveDesk||d.status&&d.status!=='work'||d.kind&&d.kind!=='work'))||
       (r.annualEvents||[]).some(d=>normDate(d.date)===x.date)||
       absenceQuickAnnualAvailable(e,r,x.date)+1e-6<x.min){held++;continue;}
     r.absChoice=r.absChoice||{};
-    const ref=refXFor(e,ym),before=leaveStatus(e,ref);
+    const ref=refXFor(e,throughMonth.get(e.id)||ym),before=leaveStatus(e,ref);
     r.absChoice[x.date]={type:'annual',hours:x.min/60,min:x.min,batchAnnual:ym,batchSig:absenceManualSig(e,r,x.date,x.late,x.early,'annual')};
     const after=leaveStatus(e,ref);
-    if((after.partialShort[ym]||0)>(before.partialShort[ym]||0)+1e-9||
+    if(Object.entries(after.partialShort).some(([month,short])=>short>(before.partialShort[month]||0)+1e-9)||
        after.periods.some(p=>p.remaining<Math.min(0,before.periods.find(q=>q.start===p.start)?.remaining??0)-1e-9)){
       delete r.absChoice[x.date];held++;continue;
     }
@@ -4127,7 +4133,7 @@ function quickAnnualBatch(){
   }
   if(applied)save();
   openAbs(false,'annual');
-  toast('已抵充 '+applied+' 筆'+(held?'；'+held+' 筆餘額不足、日期或假別須核對，未扣抵。':'。'));
+  toast('已抵充 '+applied+' 筆'+(held?'；'+held+' 筆餘額不足（含已登記的後續特休）、日期或假別須核對，未扣抵。':'。'));
 }
 function quickAnnualExceptionButton(e,r){
   if(r.confirmed)return '';
