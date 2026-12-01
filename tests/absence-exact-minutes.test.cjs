@@ -42,8 +42,17 @@ const before=run('writes');run("r.lateEvents=[];setAbs(e.id,'part',date,-1,'pers
 assert.doesNotMatch(html,/id="absUnit"/);
 console.log('PASS actual absence minutes: 88/91/112, legacy drafts, pay and balances, no duplicate lateness, frozen snapshots.');
 
-run("r.absChoice={};r.lateEvents=[{date,late:60,early:0}];openAbs()");
-assert.equal(run("absenceItems(e,r).length"),0); // Existing <=60-minute lateness stays unchanged.
+run("r.absChoice={};r.lateEvents=[{date,late:0,early:0}];openAbs()");
+assert.equal(run("absenceItems(e,r).length"),0);
+for(const minutes of [1,15,59,60,61]){
+  run(`r.lateEvents=[{date,late:${minutes},early:0}];openAbs()`);
+  assert.equal(run("absenceItems(e,r)[0].needsManual"),false);
+  assert.match(get('absBody').innerHTML,/特休核定（員工已申請）/);
+  run("setAbs(e.id,'part',date,-1,'annual')");
+  assert.equal(run("r.absChoice[date].min"),minutes);
+  assert.equal(run("lateRaw(e,r).totalMin"),0);
+}
+run("r.absChoice={}");
 run("r.lateEvents=[{date,late:59,early:61}];openAbs()");
 assert.match(get('absBody').innerHTML,/特休核定（員工已申請）/);
 approve=false;
@@ -75,4 +84,4 @@ run("r.absChoice={};r.lateEvents=[{date,late:0,early:120}];e.priorUsed=10;e.prio
 run("setAbs(e.id,'part',date,-1,'annual')");
 assert.equal(run("r.absChoice[date]"),undefined);
 assert.equal(run("dayAgg(e,r).leaveH.personal"),0);
-console.log('PASS approval routing: 60/120/121 thresholds, affirmative consent, available leave, confirmed payroll gate, evidence changes.');
+console.log('PASS approval routing: 1/60/120/121 boundaries, affirmative consent, available leave, confirmed payroll gate, evidence changes.');

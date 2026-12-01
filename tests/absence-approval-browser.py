@@ -24,14 +24,19 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.remove_listener('dialog', accept_setup)
         page.evaluate("""() => {
           const e={id:'SYN',name:'合成員工',payType:'monthly',base:36000,hire:'2024-01-01',sched:defaultSched()};
-          e.sched.d3={type:'work',start:'09:00',end:'17:00'};
+          for(const d of ['d2','d3'])e.sched[d]={type:'work',start:'09:00',end:'17:00'};
           state.employees=[e];
           $('pYear').value='2026';$('pMonth').value='11';
           const r=mrec(e.id);
-          r.lateEvents=[{date:'2026-11-04',late:120,early:0},{date:'2026-11-05',late:121,early:0}];
+          r.lateEvents=[{date:'2026-11-03',late:1,early:0},{date:'2026-11-04',late:120,early:0},{date:'2026-11-05',late:121,early:0}];
         }""")
         page.locator('#stepNav [data-v=att]').click()
         page.locator('#absBtn').click()
+        first=page.locator('#absBody tr').filter(has_text='共 1 分）')
+        expect(first).to_contain_text('特休核定（員工已申請）')
+        page.once('dialog', lambda d: d.accept())
+        first.locator('select').select_option('annual')
+        expect(first.locator('td').last).to_have_text('1 分鐘')
         quick=page.locator('#absBody tr').filter(has_text='共 120 分')
         manual=page.locator('#absBody tr').filter(has_text='共 121 分')
         expect(quick).to_contain_text('特休核定（員工已申請）')

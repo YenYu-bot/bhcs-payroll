@@ -426,12 +426,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <li><b>病假</b>（請假規則 §4）：一年內未超過 30 日部分半薪，超過部分不給薪（依同年度各月累計）。<b>生理假</b>每年 3 日不併入病假，半薪；超過併入病假。<b>事假</b>（含家庭照顧假）不給薪。<b>婚、喪、公假</b>照給工資。</li>
         <li><b>全勤獎金</b>（請假規則 §9、性平法 §21）：婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假<b>不得</b>影響全勤；普通傷病假只能按日數比例扣發（<code>全勤 × 病假日數 ÷ 30</code>），或選擇不扣；一般事假可設定是否取消。</li>
         <li><b>颱風假</b>（天然災害發生事業單位勞工出勤管理及工資給付要點）：停止上班日未出勤不算缺勤、不扣全勤、不計遲到；工資預設不給薪（依勞資約定，應載明於勞動契約或工作規則；可改為照給）；照常出勤者可設定加給。相關金額列入審核。</li>
-        <li><b>單日缺勤逾 1 小時</b>：遲到＋早退單日合計超過 60 分，或整天未打卡，匯入出勤後自動跳出「缺勤處理」，按實際缺勤分鐘、不進位。61～120 分鐘，員工已申請且餘額足夠可核定特休；超過 120 分鐘，整筆由主管逐日審批，完成前不能確認薪資或正式出單。選定假別後該日不再另計遲到早退。</li>
+        <li><b>單日缺勤</b>：同日遲到與早退合計 1 分鐘起可到「缺勤處理」核對，按實際缺勤分鐘、不進位。1～120 分鐘，員工已申請且餘額足夠可核定特休；超過 120 分鐘，整筆由主管逐日審批，完成前不能確認薪資或正式出單。選定假別後該日不再另計遲到早退。</li>
         <li><b>特休預支</b>：只有<b>整天</b>請特休可以預支（負時數）；不滿一天的特休與遲到早退抵扣只能用現有餘額，不足部分改以事假計（列入審核）。<b>離職當月</b>結算：未休發給工資，超休依約定自當月薪資扣回（列入審核）。年度終結當月的薪資單會出現「特休年度透支結算」，由你選擇<b>以隔年特休抵充</b>（隔年給假日數扣除透支）或<b>直接送給員工</b>（不抵充），選定後才能確認；離職時透支不自動扣回。</li>
         <li><b>特休 12 月結算</b>：曆年制（每年 1/1–12/31，施行細則 §24 第 2 項第 2 款）的未休特休在 12 月薪資自動結算並列入審核；週年制的年度終結在到職週年日，須於 30 日內發給（§24-1），無法統一於 12 月。新員工預設曆年制。</li>
         <li><b>特休抵扣遲到早退</b>：依 §38，特休期日由勞工排定，雇主不得片面以特休抵扣。選擇此方式時，系統計算應抵時數（可設定每次以 15／30／60 分為單位），並列為待審核項目，請確認員工已申請或同意；特休不足部分依設定扣薪或取消全勤。</li>
         <li><b>自訂薪資項目</b>：員工設定的「固定加減項」每月自動帶入；「本月加減項」記錄單月獎金或扣款。均列入薪資單、Excel 總表與薪資紀錄。</li>
-        <li><b>遲到／早退（每月累計）</b>：累計未超過寬限（預設 15 分鐘）→ 不處理；超過寬限的處理順序（預設）：<b>① 單日逾 1 小時者先在「缺勤處理」選假別 → ② 其餘分鐘以特休抵扣（員工有特休且同意） → ③ 特休不足或沒有特休的部分，取消當月全勤＋按實際分鐘扣薪</b>（<code>分鐘÷60×時薪</code>，不得超過實際未提供勞務的時間）；也可設定只取消全勤、只扣薪，或以特休抵扣（不足部分依設定處理）。取消全勤須於工作規則或勞動契約中明定。</li>
+        <li><b>遲到／早退（每月累計）</b>：累計未超過寬限（預設 15 分鐘）→ 不處理；超過寬限的處理順序（預設）：<b>① 在「缺勤處理」核對單日缺勤 → ② 其餘分鐘以特休抵扣（員工有特休且同意） → ③ 特休不足或沒有特休的部分，取消當月全勤＋按實際分鐘扣薪</b>（<code>分鐘÷60×時薪</code>，不得超過實際未提供勞務的時間）；也可設定只取消全勤、只扣薪，或以特休抵扣（不足部分依設定處理）。取消全勤須於工作規則或勞動契約中明定。</li>
         <li><b>特休</b>（§38）：滿 6 月 3 日、1 年 7 日、2 年 10 日、3–5 年 14 日、5–10 年 15 日、10 年起每年 +1 日至 30 日。每人可選<b>週年制</b>或<b>曆年制</b>（曆年制按各年資期間落在該年的天數比例分配）。已休特休依「特休明細」日期逐筆累計。</li>
         <li><b>特休未休工資</b>（施行細則 §24-1）：未休日數 × 一日工資（工資基礎 ÷ 30）。<b>離職當月</b>自動加入；<b>年度終結</b>當月依員工設定自動結清，或遞延至次年度（遞延日數優先扣除，次年度終結仍未休則發給）。曆年制離職時若累計給假少於週年制，差額一併補足。</li>
         <li><b>破月計薪</b>：底薪、暑期津貼 ＝ 月額 ÷ 基準日數 × 在職曆日數（基準可選當月曆日數或固定 30 日）。<b>勞保、勞退</b>按投保日數（每月以 30 日計）比例；<b>健保</b>月底在保收全月，月中離職（非月底）當月不收。</li>
@@ -840,8 +840,8 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 
 <!-- 缺勤處理 -->
 <div class="overlay" id="absModal"><div class="modal" style="max-width:860px">
-  <div class="modal-h"><h3>缺勤處理：單日缺勤超過 1 小時或整天未打卡</h3><button class="x" onclick="closeAbs()">×</button></div>
-  <div class="modal-b"><p style="font-size:13px;color:var(--ink-soft);margin:0 0 10px">單日缺勤 120 分鐘以內（含 120），員工有申請且餘額足夠，可核定特休。超過 120 分鐘，整筆交主管逐日審批，不先扣特休。其他假別依實際情形核定。轉請假按實際分鐘、不進位；維持遲到早退則依原規則。</p>
+  <div class="modal-h"><h3>缺勤處理：單日缺勤或整天未打卡</h3><button class="x" onclick="closeAbs()">×</button></div>
+  <div class="modal-b"><p style="font-size:13px;color:var(--ink-soft);margin:0 0 10px">單日缺勤 1～120 分鐘（含 120），員工有申請且餘額足夠，可核定特休。超過 120 分鐘，整筆交主管逐日審批，不先扣特休。其他假別依實際情形核定。轉請假按實際分鐘、不進位；維持遲到早退則依原規則。</p>
     <div style="max-height:55vh;overflow:auto"><table class="late-tbl"><thead><tr><th>員工</th><th>日期</th><th>情況</th><th>處理方式</th><th>請假分鐘</th></tr></thead><tbody id="absBody"></tbody></table></div>
     <div class="calcbox" id="absSummary" style="margin-top:12px"></div></div>
   <div class="modal-f"><button class="btn primary" onclick="closeAbs()">完成</button></div>
@@ -1046,7 +1046,7 @@ function workbenchRead(ym){
         if(conflict)issues.push({text:reason,act:attendance?'day':'slip',key:'outsideConflict'});
         if(err||r.confirmed)issues.push({text:'核算或已確認快照無法讀取，請核對薪資單；暫不列入小計。',act:'slip',key:'compute'});
         if(missing.length)issues.push({text:'漏打卡 '+missing.length+' 天'+(dates(missing)?' · '+dates(missing):''),act:'day',key:'missing'});
-        if(abs.length)issues.push({text:'缺勤待選假別 '+abs.length+' 筆'+(dates(abs)?' · '+dates(abs):''),act:'absence',key:'unresolved'});
+        if(abs.length)issues.push({text:'缺勤待核對 '+abs.length+' 筆'+(dates(abs)?' · '+dates(abs):''),act:'absence',key:'unresolved'});
         if(c?.settlementBlocked)issues.push({text:payrollBlockReason(c),act:'slip',key:'blocked'});
         if(reviews.length)issues.push({text:'待審核 '+reviews.length+' 項：'+[...new Set(reviews.map(x=>x.label))].slice(0,3).join('、')+(reviews.length>3?' 等':''),act:'slip',key:'review'});
         if(!attendance&&employed)issues.push({text:'本月未登錄出勤。若確實無須登錄，請先核對薪資單。',act:'att',key:'input'});
@@ -2425,8 +2425,8 @@ function computeLive(e,ym,r){
   const absenceRows=absenceItems(e,r);
   const absU=absenceRows.filter(x=>x.kind==='part'&&!x.choice).length;
   const absManualPending=absencePendingManual(e,r);
-  if(absU)warns.push(`單日缺勤超過 1 小時 ${absU} 筆尚未選擇假別（出勤上傳 →「缺勤處理」）`);
-  if(A.pending||A.missing||absU)decide('attend','出勤資料確認',`未打卡待確認 ${A.pending} 天、漏打卡未補登 ${A.missing} 天、單日缺勤逾 1 小時未選假別 ${absU} 筆：確認以目前資料計薪`,0,'p'+A.pending+'m'+A.missing+'h'+D2(A.pendingH)+'u'+absU,true);
+  if(absU)warns.push(`單日缺勤 ${absU} 筆尚未選擇假別（出勤上傳 →「缺勤處理」）`);
+  if(A.pending||A.missing||absU)decide('attend','出勤資料確認',`未打卡待確認 ${A.pending} 天、漏打卡未補登 ${A.missing} 天、單日缺勤未選假別 ${absU} 筆：確認以目前資料計薪`,0,'p'+A.pending+'m'+A.missing+'h'+D2(A.pendingH)+'u'+absU,true);
   // 提醒
   if(A.offWork)warns.push(`例假日出勤 ${A.offWork} 天：例假除天災、事變或突發事件外不得出勤（§40），已加倍發給，並應事後補假及報主管機關核備`);
   if(A.missing)warns.push(`漏打卡 ${A.missing} 天尚未補登工時`);
@@ -4041,17 +4041,17 @@ function renderCloud(){const on=!!cloud.user;
   $('cloudIn').style.display=on?'none':'';$('cloudOut').style.display=on?'':'none';$('cloudSyncNow').style.display=on?'':'none';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
 
-/* ===== 單日缺勤逾 1 小時：選擇事假／病假／特休… ===== */
+/* ===== 單日缺勤：選擇事假／病假／特休… ===== */
 const ABS_PART={typhoon:'天災延誤（不計遲到）',personal:'事假',sick:'病假',annual:'特休',family:'家庭照顧假',carePersonal:'照顧家人事假',protectedSick:'不扣全勤病假（安胎／未滿3月流產未請產假）',menstrual:'生理假',late:'維持遲到早退'};
 const ABS_FULL={typhoon:'颱風假（天災停止上班）',personal:'事假',sick:'病假',annual:'特休',family:'家庭照顧假',carePersonal:'照顧家人事假',protectedSick:'不扣全勤病假（安胎／未滿3月流產未請產假）',menstrual:'生理假',paidLeave:'婚喪公假',off:'公司休假（照給）',holiday:'國定假日／補假',absent:'曠職',notScheduled:'非排班日（不計）'};
-const ABS_LIMIT=60, ABS_ANNUAL_QUICK_MAX=120;
+const ABS_ANNUAL_QUICK_MAX=120;
 function absenceManualSig(e,r,date,late,early,type){
   return JSON.stringify([date,late,early,type,schedFor(e,wkOf(date),date),(r.days||[]).filter(d=>normDate(d.date)===date)]);
 }
-// 某員工本月需選擇的缺勤：遲到＋早退單日合計逾 60 分、或整天未打卡
+// 某員工本月需選擇的缺勤：遲到＋早退單日合計至少 1 分、或整天未打卡
 function absenceItems(e,r){const out=[],byDate={};
   (r.lateEvents||[]).forEach(ev=>{const k=ev.date||'';byDate[k]=byDate[k]||{late:0,early:0};byDate[k].late+=+ev.late||0;byDate[k].early+=+ev.early||0;});
-  Object.keys(byDate).sort().forEach(d=>{const x=byDate[d],m=x.late+x.early;if(m>ABS_LIMIT){const c=(r.absChoice||{})[d];
+  Object.keys(byDate).sort().forEach(d=>{const x=byDate[d],m=x.late+x.early;if(Number.isSafeInteger(m)&&m>0){const c=(r.absChoice||{})[d];
     const needsManual=m>ABS_ANNUAL_QUICK_MAX;
     const manualOK=!!c&&c.manualSig===absenceManualSig(e,r,d,x.late,x.early,c.type);
     out.push({kind:'part',date:d,late:x.late,early:x.early,min:m,needsManual,manualOK,choice:c?c.type:'',hours:c?absChoiceHours(r,c):null});}});
@@ -4095,7 +4095,7 @@ function openAbs(auto){const ym=curYM();let n=0;
       const hrs=x.kind==='part'&&x.choice&&x.choice!=='late'&&(!x.needsManual||lock||x.manualOK)?`${Math.round(x.hours*60)} 分鐘`:(x.kind==='part'?`<span style="color:var(--muted)">若請假計 ${x.min} 分鐘</span>`:'');
       return `<tr style="${pending?'background:#fff4e5':''}"><td>${esc(e.name)}</td><td style="white-space:nowrap">${esc(x.date.slice(5))}（${esc(wkOf(x.date))}）</td><td>${what}</td><td>${sel}</td><td>${hrs}</td></tr>`;}).join('');}).join('');
   if(auto&&!n)return;
-  $('absBody').innerHTML=rows||'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">本月沒有單日缺勤超過 1 小時或未打卡的日子</td></tr>';
+  $('absBody').innerHTML=rows||'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">本月沒有缺勤或未打卡的日子</td></tr>';
   $('absSummary').innerHTML=n?`<b style="color:var(--neg)">還有 ${n} 筆待選擇</b>　選定請假別後，該日的遲到早退不再另外扣薪或扣全勤，改依假別計算。`:'<span class="pill ok">全部已處理</span>';
   $('absModal').classList.add('on');}
 function closeAbs(){$('absModal').classList.remove('on');if(activeView()==='workbench')workbenchRefocus();else renderActive();}
@@ -4104,7 +4104,7 @@ function setAbs(eid,kind,date,idx,v,manual){const r=mrec(eid);if(r.confirmed)ret
   if(r.days.some(d=>d.leaveDesk===true&&leaveDeskDayKey(d.date)===leaveDeskDayKey(date))){toast('該日已有請假登記，請先到出勤日曆核對。');return openAbs();}
   let minutes=0,reviewed=false;
   if(kind==='part'){const e=emp(eid),row=e&&absenceItems(e,r).find(x=>x.kind==='part'&&x.date===date),actual=row?.min;
-    if(!Number.isSafeInteger(actual)||actual<=ABS_LIMIT||v&&!Object.hasOwn(ABS_PART,v)){toast('缺勤分鐘或假別已變更，請重新核對。');return openAbs();}
+    if(!Number.isSafeInteger(actual)||actual<=0||v&&!Object.hasOwn(ABS_PART,v)){toast('缺勤分鐘或假別已變更，請重新核對。');return openAbs();}
     if(v&&row.needsManual&&manual!==true){toast('超過 120 分鐘，請在此列逐日人工審批。');return openAbs();}
     if(v==='annual'&&(!row.needsManual||annualShiftHours(e,date)!=null)&&absenceQuickAnnualAvailable(e,r,date)+1e-6<actual){toast('可用特休不足，或當日並非正常工作日；請先核對，不自動轉扣。');return openAbs();}
     if(v&&(row.needsManual||v==='annual')){
