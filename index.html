@@ -492,7 +492,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px"><h3 style="margin:0;font-size:15px">本月出勤核算表</h3><span class="spacer" style="flex:1"></span>
       <span style="font-size:12.5px;color:var(--ink-soft)">缺勤轉請假：按實際分鐘，不進位</span>
       <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內特休核定</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
-    <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。休息日請假另列，不算作一般假別時數。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button></p>
     <div class="tbl-wrap">
       <table class="data" id="attTable">
@@ -3030,9 +3030,21 @@ function attendanceLeaveSyncText(ym, now=Date.now()){
   const n=c.counts;
   return '最近一次核對：已核准待帶入 '+n.approved+' 筆、待審 '+n.pending+' 筆、待補件 '+n.needsProof+' 筆、待核對 '+n.unknown+' 筆；以上不列入下表。';
 }
+function attendanceLeaveEntries(e,c,r,ym){
+  const rest=new Map((c.restLeaveReviewDays||[]).map(x=>[x.date,x.valid?'已人工核定':x.stale?'原核對已失效':'待人工核對']));
+  if(!r.confirmed&&r.schoolPay?.mode==='academic'){
+    const school=schoolSplit(e,ym,r,employment(e,ym));
+    if(school?.special)for(const date of schoolRestLeave(e,ym,r,school))rest.set(date,'須另行核算');
+  }
+  return leaveDeskEntries(e.id).map(row=>({...row,restReview:rest.get(normDate(row.date))||''}));
+}
 function attendanceLeaveCell(e,type,rows,summaryOnly=false){
-  const total=rows.reduce((n,row)=>n+(Number.isFinite(row.hours)&&row.hours>0?row.hours:0),0);
-  const label=rows.length?(total?ldDurationText(total):'時數待核對')+' · '+rows.length+' 筆':'未登記';
+  const ordinary=rows.filter(row=>!row.restReview), rest=rows.filter(row=>row.restReview);
+  const total=ordinary.reduce((n,row)=>n+(Number.isFinite(row.hours)&&row.hours>0?row.hours:0),0);
+  const regular=ordinary.length?(total?ldDurationText(total):'時數待核對')+' · '+ordinary.length+' 筆':'';
+  const checked=rest.filter(row=>row.restReview==='已人工核定').length;
+  const special=rest.length?'休息日另列 '+rest.length+' 筆（'+[checked&&'已核定 '+checked+' 筆',rest.length-checked>0&&'待處理 '+(rest.length-checked)+' 筆'].filter(Boolean).join('、')+'）':'';
+  const label=[regular,special].filter(Boolean).join('｜')||'未登記';
   return (rows.length||summaryOnly)?`<button type="button" class="btn ghost tiny" aria-label="${esc(e.name+' '+ldTypeLabel(type)+' '+label)}" onclick="openAttendanceLeave(this.dataset.employee,this.dataset.leave)" data-employee="${esc(e.id)}" data-leave="${esc(type)}">${esc(label)} ▸</button>`:'';
 }
 function openAttendanceLeave(id,type){
@@ -3042,8 +3054,9 @@ function openAttendanceLeave(id,type){
 }
 function renderAttendanceLeaveDetail(){
   const type=detLeaveType;
-  const rows=leaveDeskEntries(det.id).filter(row=>row.type===type);
-  $('detWrap').innerHTML=rows.length?`<table class="late-tbl"><thead><tr><th>日期</th><th>假別</th><th>時數</th><th>來源</th></tr></thead><tbody>${rows.map(row=>'<tr>'+[row.date||'未分日',ldTypeLabel(row.type),row.hours>0?ldDurationText(row.hours):'待核對',ldSourceLabel(row.source)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table>`:'<p>本月尚未登記此假別。</p>';
+  const e=emp(det.id),ym=curYM(),r=leaveDeskRaw(e.id,ym);
+  const rows=r?attendanceLeaveEntries(e,compute(e,ym),r,ym).filter(row=>row.type===type):[];
+  $('detWrap').innerHTML=rows.length?`<table class="late-tbl"><thead><tr><th>日期</th><th>假別</th><th>時數</th><th>來源</th><th>核算狀態</th></tr></thead><tbody>${rows.map(row=>'<tr>'+[row.date||'未分日',ldTypeLabel(row.type),row.hours>0?ldDurationText(row.hours):'待核對',ldSourceLabel(row.source),row.restReview?'休息日・'+row.restReview+'（不列入一般假別時數）':'已登記'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table>`:'<p>本月尚未登記此假別。</p>';
   $('detAdd').style.display='flex';
   $('detAdd').innerHTML=`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'day')">查看出勤日曆</button>`+(type==='annual'?`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'annual')">手動特休明細</button>`:'');
   $('detSummary').textContent='此處僅顯示已登記的請假，不含尚未帶入考勤的假單；薪資仍以本月核算結果為準。';
@@ -3057,7 +3070,7 @@ function renderAtt(){absBtnText();
     let handle=L.deduct>0?'-'+N(L.deduct):'—';
     if(L.voids)handle+=' <span class="pill warn">'+(L.offsetFallback?'特休不足→取消全勤':'取消全勤')+'</span>';
     if(L.offsetDays>0)handle+=' <span class="pill gold">特休抵 '+D2(L.offsetDays*HPD)+' 時</span>';if(L.paidByPunch)handle='<span class="pill">依實際工時</span>';
-    const leaveRows=leaveDeskEntries(e.id);
+    const leaveRows=attendanceLeaveEntries(e,c,m,curYM());
     const forType=k=>leaveRows.filter(row=>row.type===k);
     const inp=k=>{
       const rows=forType(k);

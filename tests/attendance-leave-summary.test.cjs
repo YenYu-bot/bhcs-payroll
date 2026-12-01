@@ -48,6 +48,18 @@ run(`
   assert.match(element('attBody').innerHTML,/1 小時 30 分鐘 · 1 筆/);
   assert.match(element('detWrap').innerHTML,/手動補登（未分日）/);
   assert.match(run("attendanceLeaveSyncText(curYM(),leaveCloseCheck.at+121000)"),/過期/);
+  run(`emp(e.id).sched.d6={type:'rest',start:'09:00',end:'12:00'}; mrec(e.id).annualEvents.push({date:'2026-11-07',hours:3}); renderAtt(); openAttendanceLeave('a','annual')`);
+  assert.match(element('attBody').innerHTML,/13 小時 · 2 筆｜休息日另列 1 筆（待處理 1 筆）/);
+  assert.match(element('detWrap').innerHTML,/2026-11-07.*3 小時.*休息日・待人工核對（不列入一般假別時數）/s);
+  assert.equal(JSON.parse(run('basePayroll()'))[2],13);
+  run("recordRestLeaveReview(emp(e.id),curYM(),mrec(e.id),'2026-11-07',650,'依合成班表核對');renderAtt();openAttendanceLeave('a','annual')");
+  assert.match(element('attBody').innerHTML,/13 小時 · 2 筆｜休息日另列 1 筆（已核定 1 筆）/);
+  assert.match(element('detWrap').innerHTML,/休息日・已人工核定/);
+  assert.equal(JSON.parse(run('basePayroll()'))[2],13);
+  run("mrec(e.id).annualEvents[0].hours=2;renderAtt();openAttendanceLeave('a','annual')");
+  assert.match(element('detWrap').innerHTML,/休息日・原核對已失效/);
+  run("mrec(e.id).schoolPay={ym:curYM(),mode:'academic',start:'',end:'',allowance:4000,attendance:0,cut:0,basis:'合成測試',fridays:[],bonus:null};renderAtt();openAttendanceLeave('a','annual')");
+  assert.match(element('detWrap').innerHTML,/休息日・須另行核算/);
   element('pMonth').value='12'; run('renderAtt()');
   assert(!element('attBody').innerHTML.includes('13 小時'));
   assert.match(element('attLeaveSyncStatus').textContent,/尚未核對/);
