@@ -12,7 +12,7 @@ const t=(q)=>JSON.parse(vm.runInContext('JSON.stringify('+q+')',context));
 get('pYear').value='2027';get('pMonth').value='1';
 vm.runInContext(`
   const fixture={id:'fixture',name:'測試老師',payType:'monthly',hire:'2024-01-01',sched:defaultSched(),base:36000,brkMin:30,brkAfter:4};
-  state.employees=[fixture];state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:fixture.id}};localDB.ready=true;
+  state.employees=[fixture];attendanceJournalRoster={rows:[{name:fixture.name,account:'synthetic_staff'}],expires:Date.now()+600000,epoch:dataEpoch};localDB.ready=true;
   const candidate=calendarDefaultDraft(fixture);
   const targets={'02-06':'02-09','02-07':'02-10','02-28':'03-01','04-04':'04-06','05-01':'04-30','10-10':'10-11','12-25':'12-24'};
   candidate.rows.filter(x=>x.mode==='substitute').forEach(x=>{x.target='2027-'+targets[x.source.slice(5)];x.note='測試約定日期';});
