@@ -4,7 +4,7 @@ const html=fs.readFileSync(process.argv[2] ?? require('node:path').join(__dirnam
 const src=html.split('<script>')[1].split('</script>')[0];
 const makeNode=()=>({value:'',html:'',options:[],style:{},classList:{add(){},remove(){}},addEventListener(){},appendChild(o){this.options.push(o);},querySelector(){return null;},set innerHTML(v){this.html=v;this.options=Array.from(v.matchAll(/<option value=/g));},get innerHTML(){return this.html;}});
 const nodes=new Map(),get=id=>nodes.get(id)??(nodes.set(id,makeNode()),nodes.get(id));
-const context={document:{createElement:()=>makeNode(),getElementById:get,addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(o){nodes.set(o.id,o);}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,setTimeout,clearTimeout,setInterval,clearInterval,Intl,location:{origin:'http://127.0.0.1'}};
+const context={crypto:{randomUUID:()=>"12345678-1234-4567-8901-123456789abc"},URL,document:{createElement:()=>makeNode(),getElementById:get,addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(o){nodes.set(o.id,o);}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,setTimeout,clearTimeout,setInterval,clearInterval,Intl,location:{origin:'https://yenyu-bot.github.io'}};
 vm.createContext(context);
 vm.runInContext(src.slice(0,src.indexOf('function bootUI()')),context);
 const t=(q)=>JSON.parse(vm.runInContext('JSON.stringify('+q+')',context));
@@ -16,7 +16,7 @@ run(`
 const types=defaultSched();
 const mk=(id,empNo,name)=>({id,empNo,name,sched:types});
 state.employees=[mk('x','01','測試甲'),mk('y','02','測試乙'),mk('z','03','測試已確認'),mk('p','04','測試請假'),mk('q','05','測試他人')];
-state.settings.leaveJournalLinks=Object.fromEntries(state.employees.map(e=>['leave_synthetic_owner_'+e.id,{employeeId:e.id}]));
+attendanceJournalRoster={rows:state.employees.map(e=>({name:e.name,account:'synthetic_'+e.id})),expires:Date.now()+600000,epoch:dataEpoch};
 state.months['2027-02']={x:{days:[{date:'old'}]},z:{confirmed:true,snapshot:{net:99},days:[]},p:{days:[{leaveDesk:true}]}};
 localDB.ready=true;let writes=0;
 save=()=>writes++;renderAtt=openAbs=toast=()=>{};
@@ -50,11 +50,13 @@ assert.deepEqual(t('[curYM(),writes,state.months["2027-02"].x.days.length,state.
 assert.equal(t('commitAttendanceImport()'),false);
 run('state.employees.push(mk("dup","01","測試甲"));ingestRows(punch,"duplicate.xlsx")');
 assert.match(msg(),/有同名員工/);assert.equal(t('attendancePreview'),null);
-run('state.employees.pop();delete state.settings.leaveJournalLinks.leave_synthetic_owner_x;ingestRows(punch,"unbound.xlsx")');
-assert.match(msg(),/尚無已核對的教室日誌帳號綁定/);assert.equal(t('attendancePreview'),null);
-run('state.settings.leaveJournalLinks.leave_synthetic_owner_x={employeeId:"x"};state.settings.leaveJournalLinks.leave_duplicate_owner_x={employeeId:"x"};ingestRows(punch,"conflict.xlsx")');
-assert.match(msg(),/教室日誌帳號綁定有衝突/);assert.equal(t('attendancePreview'),null);
-run('delete state.settings.leaveJournalLinks.leave_duplicate_owner_x;ingestRows([["員工編號","日期","假別"],["01","2027-02-05","正常"]],"no-name.csv")');
+run('state.employees.pop();attendanceJournalRoster.rows.shift();ingestRows(punch,"unbound.xlsx")');
+assert.match(msg(),/教室日誌名冊找不到同名帳號/);assert.equal(t('attendancePreview'),null);
+run('attendanceJournalRoster.rows.push({name:"測試甲",account:"synthetic_x"},{name:"另一人",account:"synthetic_x"});ingestRows(punch,"conflict.xlsx")');
+assert.match(msg(),/教室日誌帳號重複/);assert.equal(t('attendancePreview'),null);
+run('attendanceJournalRoster.rows.pop();attendanceJournalRoster.rows.push({name:"測試甲",account:"second_account"});ingestRows(punch,"journal-duplicate.xlsx")');
+assert.match(msg(),/教室日誌有同名帳號/);assert.equal(t('attendancePreview'),null);
+run('attendanceJournalRoster.rows.pop();ingestRows([["員工編號","日期","假別"],["01","2027-02-05","正常"]],"no-name.csv")');
 assert.match(msg(),/須提供姓名欄/);assert.equal(t('attendancePreview'),null);
 // Explicit categories cannot fall through to attendance; a valid zero is not missing.
 run(`const simpleHead=['姓名','日期','假別','時數'];const simple=(category,hours)=>[simpleHead,['測試他人','2027-02-04',category,hours]];`);
@@ -85,12 +87,36 @@ const enc=s=>{const b=Buffer.from(s);return b.buffer.slice(b.byteOffset,b.byteOf
  release(enc('員工編號,姓名,日期,假別,時數\n05,測試他人,2027-02-03,事假,3'));
  await reading;
  assert.equal(t('attendancePreview.fname'),'latest.csv');
- run('delete state.settings.leaveJournalLinks.leave_synthetic_owner_q');
+ run('attendanceJournalRoster.expires=0');
  assert.equal(t('commitAttendanceImport()'),false);
  assert.match(msg(),/預覽已失效/);assert.equal(t('writes'),2);
- run('state.settings.leaveJournalLinks.leave_synthetic_owner_q={employeeId:"q"};ingestRows(simple("正常",4),"protected.csv");persistence.external=true');
+ run('attendanceJournalRoster.expires=Date.now()+600000;ingestRows(simple("正常",4),"protected.csv");persistence.external=true');
 
  assert.equal(t('commitAttendanceImport()'),false);
  assert.equal(t('writes'),2);
- console.log('PASS journal-bound name-only attendance preview; exact impact and month; fail/cancel/stale atomic; synthetic CSV and XLSX readers; last async read wins');
+ run('persistence.external=false;clearAttendanceJournalRoster();ingestRows(punch,"missing-roster.xlsx");');
+ assert.match(msg(),/請先按「從教室日誌讀取名冊」/);
+ const payload={type:'bhcs-journal-roster-v1',nonce:'12345678-1234-4567-8901-123456789abc',rows:[{name:'測試甲',account:'synthetic_x'}]};
+ const acks=[];
+ const origin='https://yenyu-bot.github.io',popup={location:{origin,pathname:'/bhcs-system/'},postMessage:(...args)=>acks.push(args)};
+ context.window.open=url=>{assert.ok(url.startsWith(origin+'/bhcs-system/#payroll-roster='));return popup;};
+ run('requestAttendanceJournalRoster()');
+ for(const ev of [
+   {origin:'https://untrusted.example',source:popup,data:payload},
+   {origin,source:{},data:payload},
+   {origin,source:popup,data:{...payload,nonce:'different'}},
+   {origin,source:popup,data:{...payload,rows:[{name:'測試甲',account:'synthetic_x',password:'synthetic-no-transfer'}]}}
+ ]){
+   context.receiveAttendanceJournalRoster(ev);
+   assert.equal(t('attendanceJournalRoster'),null);
+ }
+ context.receiveAttendanceJournalRoster({origin,source:popup,data:payload});
+ assert.deepEqual(t('attendanceJournalRoster.rows'),payload.rows);
+ assert.equal(acks.length,1);
+ context.receiveAttendanceJournalRoster({origin,source:popup,data:payload});
+ assert.equal(acks.length,1);
+ run('clearAttendanceJournalRoster()');
+ assert.equal(t('attendanceJournalRoster'),null);
+ assert.equal(t('writes'),2);
+ console.log('PASS fresh journal roster three-way name-only attendance preview; exact impact and month; fail/cancel/stale atomic; synthetic CSV and XLSX readers; last async read wins');
 })().catch(e=>{console.error(e);process.exitCode=1});

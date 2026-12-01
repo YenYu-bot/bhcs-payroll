@@ -27,7 +27,7 @@ save=()=>{};renderSlips=renderAtt=openAbs=()=>{};toast=s=>messages.push(s);
 localDB.ready=true;
 function getRest({mode='academic',date=sat,start='09:00',end='12:00',arrival='10:00',departure='12:00',note='WH=02H00'}={}){
  const {e,r}=setup(ym,{mode,attendance:1000,cut:1000},{empNo:'S001',base:35000,perfect:1000,hourBasis:'punch',lateePolicy:'annualOffset'});
- state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:e.id}};
+ attendanceJournalRoster={rows:[{name:e.name,account:'synthetic_staff'}],expires:Date.now()+600000,epoch:dataEpoch};
  e.sched.d6={type:'rest',start,end};
  const rows=[['員工編號','中文姓名','日期','打卡','備註'],['S001','合成測試',date,arrival,''],['','',date,departure,note]];
  ingestRows(rows,'synthetic-punch.xlsx');

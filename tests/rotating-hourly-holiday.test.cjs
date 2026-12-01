@@ -12,7 +12,7 @@ run(`
 const e={id:'h',empNo:'1',name:'合成',hire:'2025-01-01',payType:'hourly',rate:200,sched:defaultSched(),hourBasis:'punch',leaveSystem:'cal'};
 for(let i=0;i<7;i++)Object.assign(e.sched['d'+i],{type:'none',start:'15:00',end:'19:30'});
 e.sched.d1.type='work';e.sched.d0.type='work';
-state.employees=[e];state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:e.id}};const date='2026-10-26', prior='2026-10-25';
+state.employees=[e];attendanceJournalRoster={rows:[{name:e.name,account:'synthetic_staff'}],expires:Date.now()+600000,epoch:dataEpoch};const date='2026-10-26', prior='2026-10-25';
 const r=mrec(e.id),empty=d=>({date:d,wk:wkOf(d),kind:'work',status:'holiday',punches:0,wh:0,hours:null});
 let msg='';toast=s=>{msg=s;};save=renderDet=renderSlips=()=>{};localDB.ready=true;
 const c=()=>compute(e),earn=k=>val(c().earnings,k);

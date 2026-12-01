@@ -450,6 +450,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 
   <div class="card pad">
     <div class="toolbar" style="margin-bottom:14px">
+      <button type="button" class="btn primary sm" onclick="requestAttendanceJournalRoster()">從教室日誌讀取名冊</button>
       <button class="btn ghost sm" onclick="downloadTemplate()">⬇ 下載 CSV 範本</button>
       <div class="spacer"></div>
       <div class="enc">編碼
@@ -462,9 +463,10 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <label class="drop" id="drop">
       <div class="ic">📄</div>
       <div class="t">點此選擇檔案，或拖曳到這裡</div>
-      <div class="s">支援打卡機匯出 <b>.xlsx</b>（自動抓休息日工時／遲到早退），或自訂 CSV（姓名,日期,假別,時數,遲到分鐘,早退分鐘）<br>假別可填：休息日、平日加班、國定假日、病假、不扣全勤病假、安胎、未滿3月流產、照顧家人事假、生理假、事假、家庭照顧假、婚假／喪假／公假、特休、正常<br>依姓名與已核對的教室日誌帳號配對，不讀取檔案工號。</div>
+      <div class="s">支援打卡機匯出 <b>.xlsx</b>（自動抓休息日工時／遲到早退），或自訂 CSV（姓名,日期,假別,時數,遲到分鐘,早退分鐘）<br>假別可填：休息日、平日加班、國定假日、病假、不扣全勤病假、安胎、未滿3月流產、照顧家人事假、生理假、事假、家庭照顧假、婚假／喪假／公假、特休、正常<br>先由主管讀取教室日誌名冊，再比對出勤表、薪資與日誌姓名；不看工號、不要求先綁定。</div>
       <input type="file" id="attFile" accept=".csv,.txt,.xlsx" hidden>
     </label>
+    <p id="attendanceJournalStatus" role="status" style="font-size:13px">尚未讀取教室日誌名冊。</p>
     <div id="parseMsg" style="margin-top:12px;font-size:13px"></div>
   </div>
 
@@ -2780,27 +2782,29 @@ function attendanceHeader(rows){return rows[0].map(x=>attText(x).replace(/^\uFEF
 function attendanceRowHasData(row){return row.some(v=>attText(v)!=='');}
 const attendanceName=v=>attText(v).normalize('NFC');
 function attendanceNameCol(h){return h.findIndex(k=>/^(?:中文姓名|姓名|員工姓名|名字|員工)$/.test(k));}
-function attendanceIdentityResolver(){
- const byName=new Map(),idCount=new Map(),bindings=new Map();
+function attendanceIdentityResolver(roster=currentAttendanceJournalRoster()?.rows){
+ if(!roster)throw Error('請先按「從教室日誌讀取名冊」，由主管確認傳送後再選檔。');
+ const byName=new Map(),idCount=new Map(),journal=new Map(),accounts=new Map();
+ const add=(map,k,v)=>map.set(k,[...(map.get(k)||[]),v]);
  for(const e of state.employees){
    const key=attendanceName(e.name);
-   if(key)byName.set(key,[...(byName.get(key)||[]),e]);
+   if(key)add(byName,key,e);
    idCount.set(e.id,(idCount.get(e.id)||0)+1);
  }
- for(const [owner,b] of Object.entries(state.settings.leaveJournalLinks??{})){
-   if(!b?.employeeId)continue;
-   const id=b.employeeId;bindings.set(id,[...(bindings.get(id)||[]),owner]);
- }
- return (name,line)=>{
-   const key=attendanceName(name),found=byName.get(key)||[];
+ for(const row of roster){add(journal,attendanceName(row.name),row);add(accounts,row.account,row);}
+ const resolve=(name,line)=>{
+   const key=attendanceName(name),found=byName.get(key)||[],matches=journal.get(key)||[];
    const fail=reason=>{throw Error('來源第 '+line+' 列：'+reason);};
    if(!key)fail('缺少姓名');
    if(found.length!==1)fail(found.length?'薪資名冊有同名員工，須先核對：'+key:'薪資名冊找不到姓名：'+key);
-   const e=found[0],owners=bindings.get(e.id)||[];
+   const e=found[0];
    if(typeof e.id!=='string'||!e.id||e.id.trim()!==e.id||idCount.get(e.id)!==1)fail('薪資員工識別資料不唯一：'+key);
-   if(owners.length!==1||!/^leave_[A-Za-z0-9_-]{16,80}$/.test(owners[0]))fail((owners.length?'教室日誌帳號綁定有衝突':'尚無已核對的教室日誌帳號綁定')+'：'+key);
+   if(matches.length!==1)fail((matches.length?'教室日誌有同名帳號':'教室日誌名冊找不到同名帳號')+'：'+key);
+   if(accounts.get(matches[0].account).length!==1)fail('教室日誌帳號重複：'+key);
    return e;
  };
+ resolve.journal=e=>(journal.get(attendanceName(e.name))||[])[0];
+ return resolve;
 }
 function attendanceCheckNames(rows,resolve,isPunch){
  const col=attendanceNameCol(attendanceHeader(rows));
@@ -2861,6 +2865,51 @@ function derivePunch(days,e){const hol=employeeHolidaySet(e),ty=typhoonSet(),out
   return {days:out,lateEvents,workHours:+(workMin/60).toFixed(2)};}
 
 let attendancePreview=null,attendanceReadSeq=0;
+let attendanceJournalRoster=null,attendanceJournalPending=null;
+const ATTENDANCE_JOURNAL_TTL=10*60*1000;
+function attendanceJournalNotice(msg){$('attendanceJournalStatus').textContent=msg;}
+function clearAttendanceJournalRoster(){
+ const pending=attendanceJournalPending;attendanceJournalPending=null;
+ if(pending)clearTimeout(pending.timer);
+ attendanceJournalRoster=null;attendancePreview=null;attendanceReadSeq++;
+ attendanceJournalNotice('尚未讀取教室日誌名冊。');
+ $('parseMsg').innerHTML='';
+}
+function validAttendanceJournalRoster(rows){
+ return Array.isArray(rows)&&rows.length>0&&rows.length<=500&&rows.every(r=>
+   r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length===2&&
+   typeof r.name==='string'&&attendanceName(r.name).length>0&&r.name.length<=100&&
+   typeof r.account==='string'&&/^[a-z0-9_-]{3,64}$/.test(r.account)&&r.account!=='admin');
+}
+function requestAttendanceJournalRoster(){
+ if(!attendanceCanImport()){attendanceJournalNotice('請先解鎖薪資系統並處理安全儲存提示。');return;}
+ clearAttendanceJournalRoster();
+ const nonce=crypto.randomUUID(),dest=new URL('/bhcs-system/',location.origin);
+ dest.hash='payroll-roster='+nonce;
+ const popup=window.open(dest.href,'_blank');
+ if(!popup){attendanceJournalNotice('瀏覽器已阻擋新分頁，請允許開啟教室日誌後重試。');return;}
+ const pending={nonce,popup,epoch:dataEpoch,timer:null,expires:Date.now()+ATTENDANCE_JOURNAL_TTL};
+ pending.timer=setTimeout(()=>{
+   if(attendanceJournalPending!==pending)return;
+   attendanceJournalPending=null;attendanceJournalNotice('名冊請求已逾時，請重新讀取。');
+ },ATTENDANCE_JOURNAL_TTL);
+ attendanceJournalPending=pending;attendanceJournalNotice('請到開啟的教室日誌分頁，用主管帳號確認傳送名冊。');
+}
+function receiveAttendanceJournalRoster(ev){
+ const p=attendanceJournalPending,d=ev.data;
+ if(!p||ev.origin!==location.origin||ev.source!==p.popup||d?.type!=='bhcs-journal-roster-v1'||d.nonce!==p.nonce)return;
+ try{if(p.popup.location.origin!==location.origin||p.popup.location.pathname!=='/bhcs-system/')return;}catch{return;}
+ if(!attendanceCanImport()||p.epoch!==dataEpoch||Date.now()>=p.expires||!validAttendanceJournalRoster(d.rows))return;
+ clearTimeout(p.timer);attendanceJournalPending=null;
+ attendanceJournalRoster={rows:d.rows.map(r=>({name:attendanceName(r.name),account:r.account})),expires:Date.now()+ATTENDANCE_JOURNAL_TTL,epoch:dataEpoch};
+ attendanceJournalNotice('已讀取教室日誌名冊 '+d.rows.length+' 人。現在可選擇出勤檔案；名冊僅供本次比對。');
+ p.popup.postMessage({type:'bhcs-journal-roster-received-v1',nonce:p.nonce},location.origin);
+}
+window.addEventListener('message',receiveAttendanceJournalRoster);
+function currentAttendanceJournalRoster(){
+ return attendanceJournalRoster?.epoch===dataEpoch&&Date.now()<attendanceJournalRoster.expires?attendanceJournalRoster:null;
+}
+
 function attendanceCanImport(){return localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.freezeCount;}
 function attendancePreviewNotice(msg){$('parseMsg').innerHTML='<p role="status">'+esc(msg)+'</p>';}
 function cancelAttendanceImport(){attendanceReadSeq++;attendancePreview=null;attendancePreviewNotice('已取消匯入，出勤及月份皆未變更。');}
@@ -2909,14 +2958,14 @@ function parseAttendanceSimple(rows,resolve){
  return groups;
 }
 function attendanceImportStamp(ym){
- return JSON.stringify([dataEpoch,inputGeneration,curYM(),state.employees,state.settings,state.months[ym]]);
+ return JSON.stringify([dataEpoch,inputGeneration,curYM(),state.employees,state.settings,state.months[ym],currentAttendanceJournalRoster()]);
 }
 function ingestRows(rows,fname){
  attendancePreview=null;
  try{
    if(!attendanceCanImport())throw Error('目前不能匯入出勤，請重新選檔');
    if(!rows||rows.length<2)throw Error('檔案沒有資料列');
-   const resolve=attendanceIdentityResolver(),isPunch=attendanceHeader(rows).some(h=>h.includes('打卡'));
+   const resolve=attendanceIdentityResolver(currentAttendanceJournalRoster()?.rows??null),isPunch=attendanceHeader(rows).some(h=>h.includes('打卡'));
    attendanceCheckNames(rows,resolve,isPunch);
    const groups=isPunch?parsePunch(rows,resolve):parseAttendanceSimple(rows,resolve);
    const months=new Set();for(const g of groups.values())for(const d of isPunch?Object.keys(g.days):g.dates)months.add(d.slice(0,7));
@@ -2936,19 +2985,20 @@ function ingestRows(rows,fname){
      const delta=isPunch?{days:derived.days,lateEvents:derived.lateEvents,otEvents:(old?.otEvents||[]).filter(x=>x.type!=='rest')}:{att:blankRec().att,days:g.days.sort((a,b)=>a.date.localeCompare(b.date)),lateEvents:g.lateEvents,otEvents:g.otEvents,annualEvents:[]};
      // Missing/absence resolutions refer to the previous attendance rows, not new import facts.
      delta.absChoice={};
-     entries.push({eid:e.id,name:e.name,status,dates,priorDays,delta});
+     const journal=resolve.journal(e);
+     entries.push({eid:e.id,name:e.name,journalName:journal.name,journalAccount:journal.account,status,dates,priorDays,delta});
    }
    attendancePreview={ym,fname,isPunch,entries,stamp:attendanceImportStamp(ym)};
    const statusLabels={add:'新增',overwrite:'覆蓋',locked:'已確認，略過',protected:'已有請假登記或計時假日核對，略過'};
    const count=k=>entries.filter(x=>x.status===k).length;
-   const tr=entries.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+statusLabels[x.status]+'</td><td>'+x.priorDays+' → '+(['locked','protected'].includes(x.status)?x.priorDays:x.delta.days.length)+'</td><td>'+esc(x.dates.join('、'))+'</td></tr>').join('');
-   $('parseMsg').innerHTML='<section aria-label="出勤匯入預覽"><p role="status"><b>尚未寫入｜'+esc(ym)+' 出勤匯入預覽</b>　'+esc(fname)+'</p><p>新增 '+count('add')+' 人、覆蓋 '+count('overwrite')+' 人、已確認略過 '+count('locked')+' 人、既有核對／請假保護略過 '+count('protected')+' 人。'+(ym!==curYM()?'確認後將切換計薪月份。':'')+'</p><p>覆蓋會取代這些人的逐日出勤／遲到早退及原缺勤分類；'+(isPunch?'保留手動輸入的非休息日加班、總時數與特休明細。':'另取代加班資料，並清除原總時數及手動特休明細。')+'</p><div style="overflow:auto"><table><thead><tr><th scope="col">員工</th><th scope="col">影響</th><th scope="col">出勤列數（原 → 新）</th><th scope="col">檔案日期</th></tr></thead><tbody>'+tr+'</tbody></table></div><p>'+(count('add')+count('overwrite')?'<button class="btn primary" onclick="commitAttendanceImport()">確認寫入 '+esc(ym)+'</button> ':'')+'<button class="btn" onclick="cancelAttendanceImport()">取消，不變更</button></p></section>';
+   const tr=entries.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.journalName)+'（'+esc(x.journalAccount)+'）</td><td>'+statusLabels[x.status]+'</td><td>'+x.priorDays+' → '+(['locked','protected'].includes(x.status)?x.priorDays:x.delta.days.length)+'</td><td>'+esc(x.dates.join('、'))+'</td></tr>').join('');
+   $('parseMsg').innerHTML='<section aria-label="出勤匯入預覽"><p role="status"><b>尚未寫入｜'+esc(ym)+' 出勤匯入預覽</b>　'+esc(fname)+'</p><p>新增 '+count('add')+' 人、覆蓋 '+count('overwrite')+' 人、已確認略過 '+count('locked')+' 人、既有核對／請假保護略過 '+count('protected')+' 人。'+(ym!==curYM()?'確認後將切換計薪月份。':'')+'</p><p>覆蓋會取代這些人的逐日出勤／遲到早退及原缺勤分類；'+(isPunch?'保留手動輸入的非休息日加班、總時數與特休明細。':'另取代加班資料，並清除原總時數及手動特休明細。')+'</p><div style="overflow:auto"><table><thead><tr><th scope="col">出勤表／薪資姓名</th><th scope="col">教室日誌姓名（帳號）</th><th scope="col">影響</th><th scope="col">出勤列數（原 → 新）</th><th scope="col">檔案日期</th></tr></thead><tbody>'+tr+'</tbody></table></div><p>'+(count('add')+count('overwrite')?'<button class="btn primary" onclick="commitAttendanceImport()">確認寫入 '+esc(ym)+'</button> ':'')+'<button class="btn" onclick="cancelAttendanceImport()">取消，不變更</button></p></section>';
  }catch(err){attendancePreviewNotice('無法預覽：'+(err.message||String(err)));}
 }
 function commitAttendanceImport(){
  const p=attendancePreview;attendancePreview=null;attendanceReadSeq++;
  if(!p)return false;
- if(!attendanceCanImport()||attendanceImportStamp(p.ym)!==p.stamp){attendancePreviewNotice('預覽已失效：月份、員工、出勤或儲存狀態已有變更。請重新選檔。');return false;}
+ if(!attendanceCanImport()||!currentAttendanceJournalRoster()||attendanceImportStamp(p.ym)!==p.stamp){attendancePreviewNotice('預覽已失效：月份、員工、出勤或儲存狀態已有變更。請重新選檔。');return false;}
  const writes=p.entries.filter(x=>x.status==='add'||x.status==='overwrite');
  if(!writes.length){attendancePreviewNotice('未匯入：沒有可寫入的員工。');return false;}
  const next={...(state.months[p.ym]||{})};
@@ -3615,7 +3665,7 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
     .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
-function maskData(on){document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
+function maskData(on){if(on)clearAttendanceJournalRoster();document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
 function showLock(message=''){closeLeavePortal();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
