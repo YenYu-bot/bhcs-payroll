@@ -17,7 +17,7 @@ const ym='2027-02',date='2027-02-18';
 const e={id:'h',empNo:'H01',name:'合成兼職',payType:'hourly',rate:220,hourBasis:'punch',hire:date,sched:defaultSched(),leaveSystem:'cal',yearEnd:'pay'};
 for(let i=0;i<7;i++)if(i!==4)e.sched['d'+i].type='none';
 Object.assign(e.sched.d4,{start:'16:00',end:'20:00'});
-state.employees=[e];state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:e.id}};localDB.ready=true;let saveCalls=0;save=()=>saveCalls++;renderAtt=openAbs=toast=renderSlips=()=>{};
+state.employees=[e];attendanceJournalRoster={rows:[{name:e.name,account:'synthetic_staff'}],expires:Date.now()+600000,epoch:dataEpoch};localDB.ready=true;let saveCalls=0;save=()=>saveCalls++;renderAtt=openAbs=toast=renderSlips=()=>{};
 const p=calendarDefaultDraft(e);p.coverage='lsa';p.regularSchedule=true;recordCalendarPlan(e,p);
 const simple=(st,h)=>[['員工編號','姓名','日期','假別','時數'],[e.empNo,e.name,date,st,h]];
 const punch=[['員工編號','中文姓名','日期','打卡','備註'],[e.empNo,e.name,date,'16:00','WH=4H00'],['','','','20:00','']];
