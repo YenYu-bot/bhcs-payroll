@@ -12,7 +12,7 @@ run(`
 const e={id:'h',empNo:'1',name:'合成',hire:'2025-01-01',payType:'hourly',rate:200,sched:defaultSched(),hourBasis:'punch',leaveSystem:'cal'};
 for(let i=0;i<7;i++)Object.assign(e.sched['d'+i],{type:'none',start:'15:00',end:'19:30'});
 e.sched.d1.type='work';e.sched.d0.type='work';
-state.employees=[e];const date='2026-10-26', prior='2026-10-25';
+state.employees=[e];state.settings.leaveJournalLinks={leave_synthetic_fixture:{employeeId:e.id}};const date='2026-10-26', prior='2026-10-25';
 const r=mrec(e.id),empty=d=>({date:d,wk:wkOf(d),kind:'work',status:'holiday',punches:0,wh:0,hours:null});
 let msg='';toast=s=>{msg=s;};save=renderDet=renderSlips=()=>{};localDB.ready=true;
 const c=()=>compute(e),earn=k=>val(c().earnings,k);
@@ -32,7 +32,7 @@ get('rotMode0').value='none';get('rotBasis0').value='核對班表後未排班';g
 run('reviewRotatingHoliday(0);renderDay()');
 assert.match(get('detWrap').innerHTML,/未排班，不另計薪/);
 assert.deepEqual(t("[earn('假日/特休照給'),c().attend.sched,c().settlementBlocked]"),[0,0,false]);
-const csv="[['員工編號','日期','假別','時數'],['1',date,'正常',4]]";
+const csv="[['姓名','日期','假別','時數'],['合成',date,'正常',4]]";
 assert.equal(t(`(ingestRows(${csv},'qa.csv'),attendancePreview.entries[0].status)`),'protected');
 assert.equal(t('commitAttendanceImport()'),false);
 run("r.days=[empty(prior),empty(date)];decision(0,'none');decision(1,'paid',4.5)");

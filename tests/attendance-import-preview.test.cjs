@@ -15,12 +15,13 @@ get('pYear').value='2027';get('pMonth').value='1';get('encoding').value='utf-8';
 run(`
 const types=defaultSched();
 const mk=(id,empNo,name)=>({id,empNo,name,sched:types});
-state.employees=[mk('x','01','測試同名'),mk('y','02','測試同名'),mk('z','03','測試已確認'),mk('p','04','測試請假'),mk('q','05','測試他人')];
+state.employees=[mk('x','01','測試甲'),mk('y','02','測試乙'),mk('z','03','測試已確認'),mk('p','04','測試請假'),mk('q','05','測試他人')];
+state.settings.leaveJournalLinks=Object.fromEntries(state.employees.map(e=>['leave_synthetic_owner_'+e.id,{employeeId:e.id}]));
 state.months['2027-02']={x:{days:[{date:'old'}]},z:{confirmed:true,snapshot:{net:99},days:[]},p:{days:[{leaveDesk:true}]}};
 localDB.ready=true;let writes=0;
 save=()=>writes++;renderAtt=openAbs=toast=()=>{};
 const head=['員工編號','中文姓名','日期','打卡'];
-const punch=[head,['01','測試同名','2027/2/1','09:00'],['','','','17:00'],['02','測試同名','2027-02-01','10:00'],['','','','17:00'],['03','測試已確認','2027-02-01','09:00'],['04','測試請假','2027-02-01','09:00'],['01','測試同名','2027-02-02','09:00'],['','','','17:00']];
+const punch=[head,['99','測試甲','2027/2/1','09:00'],['','','','17:00'],['01','測試乙','2027-02-01','10:00'],['','','','17:00'],['03','測試已確認','2027-02-01','09:00'],['04','測試請假','2027-02-01','09:00'],['99','測試甲','2027-02-02','09:00'],['','','','17:00']];
 const original=JSON.stringify(state);
 `);
 const msg=()=>get('parseMsg').innerHTML;
@@ -33,11 +34,9 @@ run('cancelAttendanceImport()');
 assert.equal(t('commitAttendanceImport()'),false);
 assert.deepEqual(t('[JSON.stringify(state)===original,curYM(),writes]'),[true,'2027-01',0]);
 for(const [row,pattern] of [
- [['01','測試他人','2027-02-01','09:00'],/編號與姓名不一致/],
- [['99','測試他人','2027-02-01','09:00'],/不會改以姓名配對/],
- [['','測試同名','2027-02-01','09:00'],/同名/],
- [['01','測試同名','2027-02-30','09:00'],/日期無效/],
- [['01','測試同名','2027-03-01','09:00'],/檔案含多個月份/]
+ [['01','找不到的人','2027-02-01','09:00'],/找不到姓名/],
+ [['99','測試甲','2027-02-30','09:00'],/日期無效/],
+ [['99','測試甲','2027-03-01','09:00'],/檔案含多個月份/]
 ]){
  run('ingestRows([...punch,'+JSON.stringify(row)+'],"bad.xlsx")');
  assert.match(msg(),pattern);
@@ -49,11 +48,16 @@ run('delete state.months["2027-02"].x.confirmed;ingestRows(punch,"ok.xlsx")');
 assert.equal(t('commitAttendanceImport()'),true);
 assert.deepEqual(t('[curYM(),writes,state.months["2027-02"].x.days.length,state.months["2027-02"].y.days.length,state.months["2027-02"].p.days[0].leaveDesk,state.months["2027-02"].z.snapshot.net]'),['2027-02',1,2,1,true,99]);
 assert.equal(t('commitAttendanceImport()'),false);
-run('state.employees.push(mk("dup","01","他人"));ingestRows(punch,"duplicate.xlsx")');
-assert.match(msg(),/員工編號重複/);
-run('state.employees.pop();');
+run('state.employees.push(mk("dup","01","測試甲"));ingestRows(punch,"duplicate.xlsx")');
+assert.match(msg(),/有同名員工/);assert.equal(t('attendancePreview'),null);
+run('state.employees.pop();delete state.settings.leaveJournalLinks.leave_synthetic_owner_x;ingestRows(punch,"unbound.xlsx")');
+assert.match(msg(),/尚無已核對的教室日誌帳號綁定/);assert.equal(t('attendancePreview'),null);
+run('state.settings.leaveJournalLinks.leave_synthetic_owner_x={employeeId:"x"};state.settings.leaveJournalLinks.leave_duplicate_owner_x={employeeId:"x"};ingestRows(punch,"conflict.xlsx")');
+assert.match(msg(),/教室日誌帳號綁定有衝突/);assert.equal(t('attendancePreview'),null);
+run('delete state.settings.leaveJournalLinks.leave_duplicate_owner_x;ingestRows([["員工編號","日期","假別"],["01","2027-02-05","正常"]],"no-name.csv")');
+assert.match(msg(),/須提供姓名欄/);assert.equal(t('attendancePreview'),null);
 // Explicit categories cannot fall through to attendance; a valid zero is not missing.
-run(`const simpleHead=['員工編號','日期','假別','時數'];const simple=(category,hours)=>[simpleHead,['05','2027-02-04',category,hours]];`);
+run(`const simpleHead=['姓名','日期','假別','時數'];const simple=(category,hours)=>[simpleHead,['測試他人','2027-02-04',category,hours]];`);
 for(const [category,hours] of [['正堂',4],['',4],['病假待核',4],['正常',0],['曠職',0],['休息日',0],['漏打卡',4],['漏打卡',0]]){
  run('ingestRows(simple('+JSON.stringify(category)+','+hours+'),"1.csv")');
  assert.match(msg(),/無法預覽/);assert.equal(t('attendancePreview'),null);
@@ -81,8 +85,12 @@ const enc=s=>{const b=Buffer.from(s);return b.buffer.slice(b.byteOffset,b.byteOf
  release(enc('員工編號,姓名,日期,假別,時數\n05,測試他人,2027-02-03,事假,3'));
  await reading;
  assert.equal(t('attendancePreview.fname'),'latest.csv');
- run('persistence.external=true');
+ run('delete state.settings.leaveJournalLinks.leave_synthetic_owner_q');
+ assert.equal(t('commitAttendanceImport()'),false);
+ assert.match(msg(),/預覽已失效/);assert.equal(t('writes'),2);
+ run('state.settings.leaveJournalLinks.leave_synthetic_owner_q={employeeId:"q"};ingestRows(simple("正常",4),"protected.csv");persistence.external=true');
+
  assert.equal(t('commitAttendanceImport()'),false);
  assert.equal(t('writes'),2);
- console.log('PASS ID-first attendance preview; exact impact and month; fail/cancel/stale atomic; synthetic CSV and XLSX readers; last async read wins');
+ console.log('PASS journal-bound name-only attendance preview; exact impact and month; fail/cancel/stale atomic; synthetic CSV and XLSX readers; last async read wins');
 })().catch(e=>{console.error(e);process.exitCode=1});

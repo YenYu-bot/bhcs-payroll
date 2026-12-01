@@ -446,7 +446,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <!-- 2. 出勤上傳 -->
 <section class="view" id="v-att">
   <h2 class="vh">上傳出勤紀錄</h2>
-  <p class="vlead">上傳 CSV 出勤明細，自動核算休息日加班費、請假天數與每日遲到／早退扣薪。也可略過上傳，直接於下方手動輸入。</p>
+  <p class="vlead">上傳打卡 XLSX 或出勤 CSV，自動核算休息日加班費、請假天數與每日遲到／早退扣薪。也可略過上傳，直接於下方手動輸入。</p>
 
   <div class="card pad">
     <div class="toolbar" style="margin-bottom:14px">
@@ -462,7 +462,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <label class="drop" id="drop">
       <div class="ic">📄</div>
       <div class="t">點此選擇檔案，或拖曳到這裡</div>
-      <div class="s">支援打卡機匯出 <b>.xlsx</b>（自動抓休息日工時／遲到早退），或自訂 CSV（姓名,日期,假別,時數,遲到分鐘,早退分鐘）<br>假別可填：休息日、平日加班、國定假日、病假、不扣全勤病假、安胎、未滿3月流產、照顧家人事假、生理假、事假、家庭照顧假、婚假／喪假／公假、特休、正常</div>
+      <div class="s">支援打卡機匯出 <b>.xlsx</b>（自動抓休息日工時／遲到早退），或自訂 CSV（姓名,日期,假別,時數,遲到分鐘,早退分鐘）<br>假別可填：休息日、平日加班、國定假日、病假、不扣全勤病假、安胎、未滿3月流產、照顧家人事假、生理假、事假、家庭照顧假、婚假／喪假／公假、特休、正常<br>依姓名與已核對的教室日誌帳號配對，不讀取檔案工號。</div>
       <input type="file" id="attFile" accept=".csv,.txt,.xlsx" hidden>
     </label>
     <div id="parseMsg" style="margin-top:12px;font-size:13px"></div>
@@ -2696,7 +2696,6 @@ function downloadTemplate(){
     ['林○○','2026-07-04','休息日','8','',''],['林○○','2026-07-08','平日加班','2','',''],['林○○','2026-07-15','病假','4','',''],
     ['林○○','2026-07-18','正常','','20',''],['陳○○','2026-07-08','事假','8','',''],['陳○○','2026-07-09','家庭照顧假','4','',''],
     ['陳○○','2026-07-20','特休','8','',''],['陳○○','2026-07-22','正常','','','10'],['鄭○○','2026-07-10','生理假','8','',''],['鄭○○','2026-07-24','婚假','8','','']];
-  rows[0].unshift('員工編號');rows.slice(1).forEach(r=>r.unshift(''));
   dl(new Blob(['﻿'+rows.map(r=>r.join(',')).join('\r\n')],{type:'text/csv'}),'出勤紀錄範本.csv');}
 function parseCSV(t){const rows=[];let row=[],cell='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
   if(q){if(c==='"'){if(t[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=c;}
@@ -2779,30 +2778,63 @@ function attendanceImportDate(raw,line){
 }
 function attendanceHeader(rows){return rows[0].map(x=>attText(x).replace(/^\uFEFF/,'').replace(/\s/g,''));}
 function attendanceRowHasData(row){return row.some(v=>attText(v)!=='');}
+const attendanceName=v=>attText(v).normalize('NFC');
+function attendanceNameCol(h){return h.findIndex(k=>/^(?:中文姓名|姓名|員工姓名|名字|員工)$/.test(k));}
 function attendanceIdentityResolver(){
- const byNo=new Map(),byName=new Map();
- const add=(map,k,e)=>{if(k)map.set(k,[...(map.get(k)||[]),e]);};
- for(const e of state.employees){add(byNo,attText(e.empNo),e);add(byName,attText(e.name),e);}
- return (no,name,line)=>{
-  const fail=reason=>{throw Error('來源第 '+line+' 列：'+reason);};
-  if(no){const found=byNo.get(no)||[];if(found.length!==1)fail(found.length?'員工編號重複，無法辨識：'+no:'找不到員工編號：'+no+'，不會改以姓名配對');
-    if(name&&attText(found[0].name)!==name)fail('員工編號與姓名不一致：'+no+'／'+name);return found[0];}
-  const found=byName.get(name)||[];if(found.length!==1)fail(found.length?'同名員工請提供員工編號：'+name:'找不到姓名或員工編號：'+name);return found[0];
+ const byName=new Map(),idCount=new Map(),bindings=new Map();
+ for(const e of state.employees){
+   const key=attendanceName(e.name);
+   if(key)byName.set(key,[...(byName.get(key)||[]),e]);
+   idCount.set(e.id,(idCount.get(e.id)||0)+1);
+ }
+ for(const [owner,b] of Object.entries(state.settings.leaveJournalLinks??{})){
+   if(!b?.employeeId)continue;
+   const id=b.employeeId;bindings.set(id,[...(bindings.get(id)||[]),owner]);
+ }
+ return (name,line)=>{
+   const key=attendanceName(name),found=byName.get(key)||[];
+   const fail=reason=>{throw Error('來源第 '+line+' 列：'+reason);};
+   if(!key)fail('缺少姓名');
+   if(found.length!==1)fail(found.length?'薪資名冊有同名員工，須先核對：'+key:'薪資名冊找不到姓名：'+key);
+   const e=found[0],owners=bindings.get(e.id)||[];
+   if(typeof e.id!=='string'||!e.id||e.id.trim()!==e.id||idCount.get(e.id)!==1)fail('薪資員工識別資料不唯一：'+key);
+   if(owners.length!==1||!/^leave_[A-Za-z0-9_-]{16,80}$/.test(owners[0]))fail((owners.length?'教室日誌帳號綁定有衝突':'尚無已核對的教室日誌帳號綁定')+'：'+key);
+   return e;
  };
+}
+function attendanceCheckNames(rows,resolve,isPunch){
+ const col=attendanceNameCol(attendanceHeader(rows));
+ if(col<0)throw Error('出勤檔須提供姓名欄（例如「中文姓名」）');
+ const hdr=attendanceHeader(rows),summaryCols=isPunch?hdr.flatMap((h,i)=>/^(?:上班天數|異常天數|上班時數)$/.test(h)?[i]:[]):[];
+ const names=new Set(),blocks=new Set(),errors=[];let omitted=0;
+ const addError=msg=>{if(errors.length<15)errors.push(msg);else omitted++;};
+ for(let i=1;i<rows.length;i++){
+   if(!attendanceRowHasData(rows[i]))continue;
+   const name=attendanceName(rows[i][col]);
+   if(summaryCols.some(j=>attText(rows[i][j])!=='')){
+     if(!name){addError('來源第 '+(i+1)+' 列：打卡員工區段缺姓名');continue;}
+     if(blocks.has(name)){addError('來源第 '+(i+1)+' 列：打卡表出現同名員工區段：'+name);continue;}
+     blocks.add(name);
+   }
+   if((isPunch&&!name)||(name&&names.has(name)))continue;
+   if(name)names.add(name);
+   try{resolve(name,i+1);}catch(e){addError(e.message);}
+ }
+ if(errors.length)throw Error('姓名與教室日誌帳號核對未通過｜'+errors.join('；')+(omitted?'；另有 '+omitted+' 筆':''));
 }
 function parsePunch(rows,resolve){
  const h=attendanceHeader(rows),col=r=>h.findIndex(k=>r.test(k));
- const c={name:col(/姓名|名字/),no:col(/員工編號|員工號碼|^工號$|^emp(?:loyee)?(?:no|id)$/i),date:col(/日期|^date$/i),wk:col(/星期/),time:col(/打卡/),note:col(/備註/)};
- if(c.date<0||c.time<0||(c.name<0&&c.no<0))throw Error('打卡檔須有日期、打卡及員工編號或姓名欄');
+ const c={name:attendanceNameCol(h),date:col(/日期|^date$/i),wk:col(/星期/),time:col(/打卡/),note:col(/備註/)};
+ if(c.date<0||c.time<0||c.name<0)throw Error('打卡檔須有日期、打卡及姓名欄');
  const groups=new Map();let current=null,last='';
  for(const [i,r] of rows.entries()){if(i===0||!attendanceRowHasData(r))continue;
-  const line=i+1,name=attText(r[c.name]),no=attText(r[c.no]),raw=attText(r[c.date]),time=attText(r[c.time]),wk=attText(r[c.wk]).replace(/^(?:星期|禮拜|週)/,'').replace(/^天$/,'日'),note=attText(r[c.note]);
-  if(name||no){
-   const e=resolve(no,name,line);
+  const line=i+1,name=attendanceName(r[c.name]),raw=attText(r[c.date]),time=attText(r[c.time]),wk=attText(r[c.wk]).replace(/^(?:星期|禮拜|週)/,'').replace(/^天$/,'日'),note=attText(r[c.note]);
+  if(name){
+   const e=resolve(name,line);
    if(!groups.has(e.id))groups.set(e.id,{e,days:Object.create(null)});
    const group=groups.get(e.id);if(current!==group)last='';current=group;
   }
-  if(!current)throw Error('來源第 '+line+' 列缺員工編號／姓名');
+  if(!current)throw Error('來源第 '+line+' 列缺姓名');
   if(raw){
     const date=attendanceImportDate(raw,line);
     if(date!==last&&current.days[date])throw Error('來源第 '+line+' 列：同一員工的打卡日期區段重複 '+date);
@@ -2853,11 +2885,11 @@ async function handleFile(f){
 }
 function parseAttendanceSimple(rows,resolve){
  const head=attendanceHeader(rows),col=r=>head.findIndex(h=>r.test(h));
- const c={name:col(/姓名|名字|^員工$/),no:col(/員工編號|員工號碼|^工號$|^emp(?:loyee)?(?:no|id)$/i),date:col(/日期|^date$/i),leave:col(/假別|類別|項目/),hrs:col(/時數|小時|hours/i),late:col(/遲到/),early:col(/早退/)};
- if((c.name<0&&c.no<0)||c.date<0||c.leave<0)throw Error('出勤 CSV／XLSX 須提供日期、假別、員工編號或姓名欄');
+ const c={name:attendanceNameCol(head),date:col(/日期|^date$/i),leave:col(/假別|類別|項目/),hrs:col(/時數|小時|hours/i),late:col(/遲到/),early:col(/早退/)};
+ if(c.name<0||c.date<0||c.leave<0)throw Error('出勤 CSV／XLSX 須提供日期、假別及姓名欄');
  const groups=new Map();
  for(const [i,r] of rows.entries()){if(i===0||!attendanceRowHasData(r))continue;
-  const line=i+1,date=attendanceImportDate(r[c.date],line),e=resolve(attText(r[c.no]),attText(r[c.name]),line);
+  const line=i+1,date=attendanceImportDate(r[c.date],line),e=resolve(r[c.name],line);
   if(!groups.has(e.id))groups.set(e.id,{e,dates:new Set(),seen:new Set(),days:[],otEvents:[],lateEvents:[]});
   const g=groups.get(e.id),kind=classifyLeave(r[c.leave],line),wk=wkOf(date);
   const number=(j,cap,label)=>{const x=attText(r[j]);if(!x)return 0;const n=Number(x);if(!Number.isFinite(n)||n<0||n>cap)throw Error('來源第 '+line+' 列'+label+'無效');return n;};
@@ -2884,7 +2916,9 @@ function ingestRows(rows,fname){
  try{
    if(!attendanceCanImport())throw Error('目前不能匯入出勤，請重新選檔');
    if(!rows||rows.length<2)throw Error('檔案沒有資料列');
-   const resolve=attendanceIdentityResolver(),isPunch=attendanceHeader(rows).some(h=>h.includes('打卡')),groups=isPunch?parsePunch(rows,resolve):parseAttendanceSimple(rows,resolve);
+   const resolve=attendanceIdentityResolver(),isPunch=attendanceHeader(rows).some(h=>h.includes('打卡'));
+   attendanceCheckNames(rows,resolve,isPunch);
+   const groups=isPunch?parsePunch(rows,resolve):parseAttendanceSimple(rows,resolve);
    const months=new Set();for(const g of groups.values())for(const d of isPunch?Object.keys(g.days):g.dates)months.add(d.slice(0,7));
    if(months.size!==1)throw Error(months.size?'檔案含多個月份（'+[...months].sort().join('、')+'），請分月再上傳':'檔案沒有可匯入的日期');
    const ym=[...months][0],entries=[];
@@ -2902,12 +2936,12 @@ function ingestRows(rows,fname){
      const delta=isPunch?{days:derived.days,lateEvents:derived.lateEvents,otEvents:(old?.otEvents||[]).filter(x=>x.type!=='rest')}:{att:blankRec().att,days:g.days.sort((a,b)=>a.date.localeCompare(b.date)),lateEvents:g.lateEvents,otEvents:g.otEvents,annualEvents:[]};
      // Missing/absence resolutions refer to the previous attendance rows, not new import facts.
      delta.absChoice={};
-     entries.push({eid:e.id,name:e.name,no:attText(e.empNo),status,dates,priorDays,delta});
+     entries.push({eid:e.id,name:e.name,status,dates,priorDays,delta});
    }
    attendancePreview={ym,fname,isPunch,entries,stamp:attendanceImportStamp(ym)};
    const statusLabels={add:'新增',overwrite:'覆蓋',locked:'已確認，略過',protected:'已有請假登記或計時假日核對，略過'};
    const count=k=>entries.filter(x=>x.status===k).length;
-   const tr=entries.map(x=>'<tr><td>'+esc(x.name)+(x.no?'（'+esc(x.no)+'）':'')+'</td><td>'+statusLabels[x.status]+'</td><td>'+x.priorDays+' → '+(['locked','protected'].includes(x.status)?x.priorDays:x.delta.days.length)+'</td><td>'+esc(x.dates.join('、'))+'</td></tr>').join('');
+   const tr=entries.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+statusLabels[x.status]+'</td><td>'+x.priorDays+' → '+(['locked','protected'].includes(x.status)?x.priorDays:x.delta.days.length)+'</td><td>'+esc(x.dates.join('、'))+'</td></tr>').join('');
    $('parseMsg').innerHTML='<section aria-label="出勤匯入預覽"><p role="status"><b>尚未寫入｜'+esc(ym)+' 出勤匯入預覽</b>　'+esc(fname)+'</p><p>新增 '+count('add')+' 人、覆蓋 '+count('overwrite')+' 人、已確認略過 '+count('locked')+' 人、既有核對／請假保護略過 '+count('protected')+' 人。'+(ym!==curYM()?'確認後將切換計薪月份。':'')+'</p><p>覆蓋會取代這些人的逐日出勤／遲到早退及原缺勤分類；'+(isPunch?'保留手動輸入的非休息日加班、總時數與特休明細。':'另取代加班資料，並清除原總時數及手動特休明細。')+'</p><div style="overflow:auto"><table><thead><tr><th scope="col">員工</th><th scope="col">影響</th><th scope="col">出勤列數（原 → 新）</th><th scope="col">檔案日期</th></tr></thead><tbody>'+tr+'</tbody></table></div><p>'+(count('add')+count('overwrite')?'<button class="btn primary" onclick="commitAttendanceImport()">確認寫入 '+esc(ym)+'</button> ':'')+'<button class="btn" onclick="cancelAttendanceImport()">取消，不變更</button></p></section>';
  }catch(err){attendancePreviewNotice('無法預覽：'+(err.message||String(err)));}
 }
