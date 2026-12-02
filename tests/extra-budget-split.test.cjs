@@ -53,3 +53,45 @@ run('d.otEvents.push({type:"offday",date:"2026-11-08",hours:1})');assert.match(t
 run('d.otEvents.push({type:"rest",date:"",hours:1})');assert.match(t('extraBudgetEvidence(e,ym).error'),/未填日期/);run('d.otEvents.pop()');
 assert.match(t('extraBudgetEvidence(e,"2026-12").error'),/沒有逐日出勤/);
 console.log('PASS budget allocation, rounding, shortage, contract floor, grouped dates, read-only UI and unavailable evidence');
+
+// The preview button writes one dedicated draft. No writes to ordinary items or overrides.
+(async()=>{
+ run(`
+ dataOp=async fn=>fn(dataEpoch);replaceLocalState=async next=>{state=next;return true;};
+ savedOK=()=>{};schedulePush=()=>{};toast=()=>{};renderSlips=()=>{};
+ `);
+ get('pYear').value='2026';get('pMonth').value='11';
+ run("openExtraBudget('m')");
+ get('extraBudgetAck').checked=true;get('extraBudgetRate').value='150';get('extraBudgetDivisor').value='240';
+ get('extraBudgetAmount').value='1000';run('runExtraBudget({preventDefault(){}})');
+ assert.equal(get('extraBudgetApply').hidden,true);
+ get('extraBudgetAmount').value='4000';run('runExtraBudget({preventDefault(){}})');
+ assert.equal(get('extraBudgetApply').hidden,false);
+ const unmodified=t('compute(e,ym).gross');
+ await run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)");
+ let c=t('compute(e,ym)');
+ assert.deepEqual(c.extraBudgetStatus,{active:true,ot:1395,allowance:2605});
+ assert.equal(c.gross,unmodified-1300+4000);
+ assert.deepEqual(c.earnings.filter(([l])=>['加班費','額外預算津貼'].includes(l)),[['加班費',1395],['額外預算津貼',2605]]);
+ assert.equal(c.confirmed,false);
+ assert.equal(c.reviews.find(x=>x.key==='extraBudgetPayroll').st,'pending');
+ assert.equal(c.reviews.find(x=>x.key==='extraBudgetPayroll').ack,true,'not bulk-approved');
+ await run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)");
+ assert.equal(t('compute(e,ym).gross'),c.gross);
+ run("mrec('m',ym).otEvents[0].hours=2;invalidateSavedExtraBudgets()");
+ assert.equal(t('compute(e,ym).settlementBlocked'),true);
+ assert.equal(t('compute(e,ym).extraBudgetStatus.active'),false);
+ await assert.rejects(run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)"),/已變更/);
+ run("mrec('m',ym).otEvents[0].hours=1");
+ assert.equal(t('compute(e,ym).extraBudgetStatus.active'),false,'restoring old hours does not revive the draft');
+ await run("commitExtraBudgetDraft('m',ym,null)");
+ assert.equal(t('compute(e,ym).gross'),unmodified);
+ run("mrec('m',ym).overrides['加班費']=1400");
+ run('runExtraBudget({preventDefault(){}})');
+ assert.equal(get('extraBudgetApply').hidden,true);
+ assert.match(get('extraBudgetOut').innerHTML,/手動加班費覆寫/);
+ run("delete mrec('m',ym).overrides['加班費'];mrec('m',ym).confirmed=true;mrec('m',ym).snapshot={net:12345}");
+ await assert.rejects(run("commitExtraBudgetDraft('m',ym,null)"),/尚未確認/);
+ assert.equal(t('compute(e,ym).net'),12345);
+ console.log('PASS draft application, correct total, no double pay, individual approval, invalidation, removal, locked history');
+})().catch(e=>{console.error(e);process.exitCode=1;});
