@@ -663,7 +663,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <div class="f"><label>計薪方式</label><select id="e_payType"><option value="monthly">月薪（全職）</option><option value="hourly">計時（部分工時）</option></select></div>
         <div class="f pt-m"><label>底薪（月）*</label><input id="e_base" class="num" type="number" placeholder="0"></div>
         <div class="f pt-h"><label>時薪 *</label><input id="e_rate" class="num" type="number" placeholder="196"></div>
-        <div class="f pt-h"><label>計薪工時依據</label><select id="e_hourBasis"><option value="punch">打卡實際工時</option><option value="sched">排班時數（有打卡的日子）</option></select></div>
+        <div class="f pt-h"><label>計薪工時依據</label><select id="e_hourBasis" disabled><option value="punch">打卡實際工時</option></select></div>
         <div class="f pt-h"><label>工時計算（按分鐘，不捨去）</label><select id="e_hourRound" disabled><option value="0">按分鐘計薪</option><option value="15">舊設定 15 分捨去（已停用）</option><option value="30">舊設定 30 分捨去（已停用）</option></select></div>
         <div class="f pt-m"><label class="chk"><input type="checkbox" id="e_fullTimeMonthly"> 本員工為全時月薪（已核對契約）</label><div class="hint">工時或契約變更時請重新核對；可用於整月最低工資檢查。</div></div>
         <div class="f pt-h"><label>部分工時比例（週平均工時 ÷ 40）</label><input id="e_ptRatio" class="num" type="number" step="0.05" min="0" max="1" placeholder="1"><div class="hint">用於特休日數、有薪病假上限按比例計給</div></div>
@@ -1305,16 +1305,20 @@ function mappedHolidayHours(e,d,hol,r){
   if(d.hours!=null&&d.hours!=='')return +d.hours;
   return scheduledPaidHours(e,wkOf(d.date),d.date);
 }
-function workedH(e,d){if(d.hours!=null&&d.hours!=='')return +d.hours;
-  if(e.hourBasis==='sched'&&(d.punches||0)>=2){const s=scheduledPaidHours(e,d.wk,d.date);if(s!=null)return s;}
+function usesScheduleHours(e){return !isHourly(e)&&e.hourBasis==='sched';}
+function editedHourlySplitNeedsHours(e,d){return isHourly(e)&&d.manual===true&&+d.punches>2&&!(Number.isFinite(+d.hours)&&+d.hours>0);}
+function workedH(e,d){if(editedHourlySplitNeedsHours(e,d))return 0;
+  if(d.hours!=null&&d.hours!=='')return +d.hours;
+  if(usesScheduleHours(e)&&(d.punches||0)>=2){const s=scheduledPaidHours(e,d.wk,d.date);if(s!=null)return s;}
   // 不得捨去已工作分鐘；舊 hourRound 原值保留供審核，不再作減薪運算。
   return netWorkMinutes(e,d.wh)/60;}
 // Real clock times are not the same as payable minutes (split shifts and breaks).
 // Legacy simple rows also carried a synthetic punch count but no clock evidence.
 function unresolvedHourlyWorkedHours(e,d){
+  if(editedHourlySplitNeedsHours(e,d)&&['work','missing'].includes(d.status||'work'))return true;
   if((d.status||'work')!=='work'||(d.punches||0)<2||+d.hours>0)return false;
   if(!d.in&&!d.out)return !(+d.wh>0);
-  return e.hourBasis!=='sched'&&!(workedH(e,d)>0);
+  return !(workedH(e,d)>0);
 }
 function dayAgg(e,r,onLeave){
   const A={sched:0,worked:0,regH:0,workH:0,ot:[],leaveH:{sick:0,menstrual:0,personal:0,family:0,carePersonal:0,protectedSick:0,paidLeave:0,annual:0},holidayH:0,offH:0,pendingH:0,absentH:0,pending:0,absent:0,missing:0,holidayWork:0,offWork:0,typhoon:0,typhoonH:0,typhoonWorkH:0,annualItems:[],schedH:0};
@@ -1782,11 +1786,11 @@ function refXFor(e,ym){const R=ymRange(ym),l=pd(e.leave);return (l!=null&&l<R.en
 
 /* ===== 遲到早退 ===== */
 function processLate(e,r,ym,LS){const L=lateRaw(e,r);let pol=e.lateePolicy||'annualOffset';
-  // 計時人員不以特休折抵遲到；照排班計薪者直接沿用約定的不足處理方式。
+  // 計時人員依打卡實際工時計薪，不以特休抵遲到早退。
   if(isHourly(e)&&pol==='annualOffset')pol=e.lateFallback==='deduct'?'deduct':e.lateFallback==='void'?'voidPerfect':'both';
   Object.assign(L,{deduct:0,voids:false,offsetDays:0,offsetFallback:false});
   // 計時人員依打卡實際工時計薪時，遲到早退的時間本來就沒有計薪，不再另外扣薪（全勤規則照常）
-  if(L.over&&isHourly(e)&&e.hourBasis!=='sched'&&pol!=='voidPerfect'){L.paidByPunch=true;if(pol==='both'||(pol==='annualOffset'&&e.lateFallback!=='deduct'))L.voids=true;return L;}
+  if(L.over&&isHourly(e)&&pol!=='voidPerfect'){L.paidByPunch=true;if(pol==='both'||(pol==='annualOffset'&&e.lateFallback!=='deduct'))L.voids=true;return L;}
   if(L.over){if(pol==='deduct')L.deduct=Math.round(L.totalMin/60*hourly(e));
     else if(pol==='both'){L.voids=true;L.deduct=Math.round(L.totalMin/60*hourly(e));}   // 取消全勤＋按實際分鐘扣薪
     else if(pol==='voidPerfect')L.voids=true;
@@ -2250,14 +2254,15 @@ function computeLive(e,ym,r){
   }:ordinaryOutsideUnresolvedRest(e,ym,r,restLeaveDates);
   const LS=leaveStatus(e,refX),ML=monthLeave(e,ordinary),A=ML.A;let L=processLate(e,school?.special?r:ordinary,ym,LS),ot=otSummary(e,r,A);
   const H=x=>(+x||0)/HPD,warns=[];
+  if(!r.confirmed&&isHourly(e)&&Object.values(r.absChoice||{}).some(x=>x?.type==='annual'))warns.push('計時員工依實際打卡計薪；已排除舊的缺勤抵特休，不扣特休或另發照給。正式登記的特休不受影響。');
   if((school?.special?r:ordinary).annualEvents.concat(A.annualItems).some(x=>(+x.hours||0)>0&&annualShiftHours(e,x.date)==null))warns.push('特休紀錄缺少可確認的當日正常班表（或不是工作日）：不推定整日，超過餘額部分改列事假；請先核對班表與日期。');
   // 審核：系統自動計算、更正或補足的金額須人工審核（通過／不採用）；金額變動後需重審
   const rv=r.reviews||{},reviews=[];
   const decide=(key,label,detail,amt,sig,ack)=>{if(!amt&&!sig)return 'none';sig=sig||String(Math.round(amt));const x=rv[key];const st=x&&x.v===sig&&(!ack||x.d==='ok')?x.d:'pending';
     reviews.push({key,label,detail,amt:Math.round(amt||0),sig,st,ack:!!ack});return st;};
   const autoDays=(r.days||[]).filter(d=>d.hours==null||d.hours==='').filter(d=>(d.status||'work')!=='notScheduled');
-  const hourlyCheck=autoDays.length&&(+e.hourRound>0||+e.brkMin>0||e.hourBasis==='sched');
-  if(hourlyCheck){const detail='自動工時按分鐘，不捨去已工作分鐘。'+(+e.hourRound>0?'舊工時捨去設定已停用。':'')+(+e.brkMin>0?'已依設定扣休息 '+e.brkMin+' 分；請逐日確認確實可自由利用，且打卡 WH 尚未扣過休息；不符請改休息設定或填入核實的淨「計入時數」。':'')+(e.hourBasis==='sched'?'排班是計薪依據，不代表實際出勤；若實際工作較長，須核實補登，不能只按較短排班支付。':'');
+  const hourlyCheck=autoDays.length&&(+e.hourRound>0||+e.brkMin>0||usesScheduleHours(e));
+  if(hourlyCheck){const detail='自動工時按分鐘，不捨去已工作分鐘。'+(+e.hourRound>0?'舊工時捨去設定已停用。':'')+(+e.brkMin>0?'已依設定扣休息 '+e.brkMin+' 分；請逐日確認確實可自由利用，且打卡 WH 尚未扣過休息；不符請改休息設定或填入核實的淨「計入時數」。':'')+(usesScheduleHours(e)?'排班是計薪依據，不代表實際出勤；若實際工作較長，須核實補登，不能只按較短排班支付。':'');
     warns.push(detail);decide('workMinutes','核對計薪工時與休息',detail,0,JSON.stringify({v:1,ym,rate:e.rate,base:e.base,hourBasis:e.hourBasis,hourRound:e.hourRound,brkMin:e.brkMin,brkAfter:e.brkAfter,sched:e.sched,seasons:state.settings.seasons,days:r.days}),true);}
   const ordinarySickD=H(ML.ordinarySick),carePersonalD=H(ML.carePersonal);
   const sickD=H(ML.sick),menD=H(ML.menstrual),famD=H(ML.family),paidD=H(ML.paidLeave);
@@ -2522,7 +2527,10 @@ function computeLive(e,ym,r){
   const floorBlock=msg=>{leavePayrollBlocks.push(msg);warns.push(msg);};
   if(restLeaveReviewDays.length&&ov[REST_LEAVE_WAGE_LABEL]!=null&&ov[REST_LEAVE_WAGE_LABEL]!=='')floorBlock('休息日請假時段工資不可覆寫，請清除覆寫後逐日核對。');
   if(hrly&&pr.employed&&!r.confirmed){
-    const missingHours=(r.days||[]).filter(d=>d&&unresolvedHourlyWorkedHours(e,d)).map(d=>d.date);
+    const missing=(r.days||[]).filter(d=>d&&unresolvedHourlyWorkedHours(e,d));
+    const split=missing.filter(d=>editedHourlySplitNeedsHours(e,d)).map(d=>d.date);
+    if(split.length)floorBlock('計時出勤多段打卡已修改（'+split.join('、')+'）：請重新匯入正確打卡檔，或填寫已核對的淨「計入時數」（不含中間休息）。');
+    const missingHours=missing.filter(d=>!editedHourlySplitNeedsHours(e,d)).map(d=>d.date);
     if(missingHours.length)floorBlock('計時出勤未填有效計入時數（'+missingHours.join('、')+'），請核對應出勤明細，有實際工作時數再確認。');
   }
   if((r.days||[]).some(d=>rotatingHoliday26(e,d.date)&&d.hourlyHolidayReview&&d.date.slice(0,7)!==ym))floorBlock('計時國定假日核對日期不在本月，請先更正。');
@@ -2675,7 +2683,7 @@ function openEmp(id){
   const g=(k,d='')=>e?(e[k]??d):d;
   ['name','role','empNo','base','summer','perfect','labor','health','meal','hire','leave','priorAsOf'].forEach(k=>$('e_'+k).value=g(k));
   $('e_payType').value=g('payType','monthly');$('e_rate').value=e&&+e.rate?e.rate:'';$('e_ptRatio').value=e&&e.ptRatio!=null&&e.ptRatio!==''?e.ptRatio:'';
-  $('e_hourBasis').value=g('hourBasis','punch');$('e_hourRound').value=g('hourRound','0');$('e_otFixed').value=e&&+e.otFixed?e.otFixed:'';
+  $('e_hourBasis').value='punch';$('e_hourRound').value=g('hourRound','0');$('e_otFixed').value=e&&+e.otFixed?e.otFixed:'';
   $('e_pensionWage').value=e&&+e.pensionWage?e.pensionWage:'';$('e_pensionSelf').value=e&&+e.pensionSelf?e.pensionSelf:'';
   $('e_priorUsed').value=e&&+e.priorUsed?e.priorUsed:'';
   $('e_laborGrade').value=g('laborGrade','none');$('e_healthGrade').value=g('healthGrade','none');$('e_healthDeps').value=g('healthDeps',0);
@@ -2705,7 +2713,7 @@ function saveEmp(){
   const id=$('e_id').value||('e'+Date.now().toString(36));
   if($('e_leave').value&&$('e_hire').value&&$('e_leave').value<$('e_hire').value){toast('離職日早於到職日');return;}
   const rec={id,name,role:$('e_role').value.trim(),empNo:$('e_empNo').value.trim(),
-    payType:$('e_payType').value,rate:num('e_rate'),ptRatio:$('e_ptRatio').value===''?'':Math.min(1,Math.max(0,+$('e_ptRatio').value)),hourBasis:$('e_hourBasis').value,hourRound:$('e_hourRound').value,otFixed:num('e_otFixed'),
+    payType:$('e_payType').value,rate:num('e_rate'),ptRatio:$('e_ptRatio').value===''?'':Math.min(1,Math.max(0,+$('e_ptRatio').value)),hourBasis:$('e_payType').value==='hourly'?'punch':(emp(id)?.hourBasis||'punch'),hourRound:$('e_hourRound').value,otFixed:num('e_otFixed'),
     ...($('e_payType').value!=='hourly'&&$('e_fullTimeMonthly').checked?{fullTimeMonthly:true}:{}),
     base:num('e_base'),summer:num('e_summer'),perfect:num('e_perfect'),wagePerfect:$('e_wagePerfect').checked,wageSummer:$('e_wageSummer').checked,
     laborGrade:$('e_laborGrade').value,healthGrade:$('e_healthGrade').value,healthDeps:+$('e_healthDeps').value,
@@ -3229,7 +3237,7 @@ function renderDay(){
     :'<p style="color:var(--muted);font-size:13px;text-align:center;padding:16px 0">本月尚無應出勤日。匯入打卡 .xlsx 會自動建立，也可在下方逐日新增。</p>')
     +(lock?'':`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn ghost sm" onclick="genDays()">依排班產生本月應出勤日</button><button class="btn ghost sm" onclick="fillAllPending()">待確認日以排班時間登錄出勤</button></div>`)
     +(!lock&&rotatingHoliday26(e,curYM()+'-01')?'<p class="note">計時排班制：國定假日不套每週樣板。舊出勤列請點「核對假日」，以當月原班表、個別補假或實際出勤紀錄為準。有給薪例外但列表沒有日期，可在下方新增該日再核對。</p>':'')
-    +`<p style="font-size:11.5px;color:var(--muted);margin:8px 0 0">可直接輸入上下班時間計算工時（⟲ 帶入排班時間）。${+e.brkMin?'工時滿 '+(+e.brkAfter||0)+' 小時扣休息 '+e.brkMin+' 分。':''}「計入時數」留空＝自動（淡字）：出勤日依${e.hourBasis==='sched'?'排班時數':'打卡工時'}（按分鐘，不捨去）；請假等非出勤日${hrly?'依排班時數，未設定則取同類日平均':'每日 8 小時'}。${!lock&&curYM().startsWith('2027-')?'已設定的國定假日（照給）留空時，依當日排班扣掉休息後的時數。':''}</p>`;
+    +`<p style="font-size:11.5px;color:var(--muted);margin:8px 0 0">可直接輸入上下班時間計算工時（⟲ 帶入排班時間）。${+e.brkMin?'工時滿 '+(+e.brkAfter||0)+' 小時扣休息 '+e.brkMin+' 分。':''}「計入時數」留空＝自動（淡字）：出勤日依${usesScheduleHours(e)?'排班時數':'打卡工時'}（按分鐘，不捨去）；請假等非出勤日${hrly?'依排班時數，未設定則取同類日平均':'每日 8 小時'}。${!lock&&curYM().startsWith('2027-')?'已設定的國定假日（照給）留空時，依當日排班扣掉休息後的時數。':''}</p>`;
   const R=ymRange(curYM());
   $('detAdd').innerHTML=lock?'':`<div class="f" style="min-width:140px"><label>日期</label><input id="d_date" type="date" min="${fd(R.start)}" max="${fd(R.end-DAY)}"></div>
     <div class="f"><label>類型</label><select id="d_kind">${opt(DKIND,'work')}</select></div><div class="f"><label>狀態</label><select id="d_st">${opt(DST,'work')}</select></div>
@@ -3250,7 +3258,7 @@ function detArr(){return mrec(det.id)[DET[det.kind].key];}
 function editDet(i,k,v){const a=detArr();if(mrec(det.id).confirmed||!a[i])return;
   if(det.kind==='day'&&a[i].leaveDesk===true){toast('請假登記請先移除，再到請假登記重新填寫。');return renderDet();}
   if(det.kind==='day'){if(k==='hours')a[i].hours=v===''?null:Math.max(0,+v);else a[i][k]=v;if(k==='date')a[i].wk=wkOf(v);
-    if(k==='in'||k==='out'){a[i].manual=true;dayFromTimes(a[i]);addLog('手動修改出勤時間',a[i].date+' '+(a[i].in||'—')+'–'+(a[i].out||'—'),curYM(),det.id);}}
+    if(k==='in'||k==='out'){a[i].manual=true;dayFromTimes(a[i],emp(det.id));addLog('手動修改出勤時間',a[i].date+' '+(a[i].in||'—')+'–'+(a[i].out||'—'),curYM(),det.id);}}
   else if(det.kind==='items'){a[i][k]=k==='amount'?(+v||0):v;}
   else a[i][k]=(k==='date'||k==='type')?v:(v===''?0:Math.max(0,+v));save();renderDet();}
 function rmDet(i){const r=mrec(det.id),a=detArr(),d=a[i];if(r.confirmed||!d)return;
@@ -3965,9 +3973,12 @@ function renderItems(){const e=emp(det.id),m=mrec(e.id),arr=m.items,lock=m.confi
   $('detSummary').innerHTML=`本月加項 <b>${N(add)}</b>　減項 <b>${N(ded)}</b>　（固定加減項另計，於員工設定）`+(lock?'<br><span class="pill ok">本月薪資單已確認，明細鎖定</span>':'');}
 
 /* ===== 出勤日曆：時間輸入、依排班產生 ===== */
-function dayFromTimes(d){const a=timeToMin(d.in),b=timeToMin(d.out);if(a!=null&&b!=null&&b>a){d.wh=b-a;d.punches=Math.max(2,d.punches||0);if(d.status==='pending'||d.status==='missing')d.status='work';}}
+function dayFromTimes(d,e){
+  // Only the first and last punches are stored here, not the gaps between work periods.
+  if(e&&isHourly(e)&&+d.punches>2){d.manual=true;d.hours=null;return;}
+  const a=timeToMin(d.in),b=timeToMin(d.out);if(a!=null&&b!=null&&b>a){d.wh=b-a;d.punches=Math.max(2,d.punches||0);if(d.status==='pending'||d.status==='missing')d.status='work';}}
 function fillSched(i){if(mrec(det.id).confirmed||mrec(det.id).days[i]?.leaveDesk===true){toast('此筆請假登記或已確認紀錄不能帶入出勤。');return;}const e=emp(det.id),d=mrec(e.id).days[i],g=schedFor(e,d.wk,d.date);if(rotatingHolidayRow(e,d,employeeHolidaySet(e))){toast('計時國定假日不可用每週樣板補登出勤。');return;}if(!g.start||!g.end){toast('此員工該日沒有設定上下班時間');return;}
-  d.in=g.start;d.out=g.end;dayFromTimes(d);d.status='work';d.manual=true;addLog('手動登錄出勤',d.date+' '+d.in+'–'+d.out,curYM(),e.id);save();renderDet();}
+  d.in=g.start;d.out=g.end;dayFromTimes(d,e);d.status='work';d.manual=true;addLog('手動登錄出勤',d.date+' '+d.in+'–'+d.out,curYM(),e.id);save();renderDet();}
 function genDays(){const e=emp(det.id),m=mrec(e.id),R=ymRange(curYM()),hol=employeeHolidaySet(e),have=new Set(m.days.map(d=>d.date));let n=0;
   const pr=employment(e,curYM());
   for(let t=R.start;t<R.end;t+=DAY){const dt=fd(t),wk=wkOf(dt),g=schedFor(e,wk,dt);if(g.type!=='work'||have.has(dt))continue;
@@ -3978,7 +3989,7 @@ function fillAllPending(){const e=emp(det.id),m=mrec(e.id);
   const hol=employeeHolidaySet(e),todo=m.days.filter(d=>d.status==='pending'&&!rotatingHolidayRow(e,d,hol)).map(d=>({d,g:schedFor(e,d.wk,d.date)})).filter(x=>x.g.start&&x.g.end);
   if(!todo.length){toast('沒有可依排班時間帶入的待確認日');return;}
   if(!confirm('將 '+todo.length+' 個「未打卡・待確認」的排班日，以排班時間登錄為出勤？\n（僅適用沒有打卡、已人工確認有出勤的情況）'))return;
-  todo.forEach(({d,g})=>{d.in=g.start;d.out=g.end;dayFromTimes(d);d.status='work';d.manual=true;});
+  todo.forEach(({d,g})=>{d.in=g.start;d.out=g.end;dayFromTimes(d,e);d.status='work';d.manual=true;});
   addLog('批次登錄出勤（依排班時間）',todo.length+' 天',curYM(),e.id);save();renderDet();}
 
 /* ===== 雲端同步（Firebase；資料先以薪資密碼加密，雲端只存密文）===== */
@@ -4185,7 +4196,8 @@ function absenceManualSig(e,r,date,late,early,type){
 // 某員工本月需選擇的缺勤：遲到＋早退單日合計至少 1 分、或整天未打卡
 function absenceItems(e,r){const out=[],byDate={};
   (r.lateEvents||[]).forEach(ev=>{const k=ev.date||'';byDate[k]=byDate[k]||{late:0,early:0};byDate[k].late+=+ev.late||0;byDate[k].early+=+ev.early||0;});
-  Object.keys(byDate).sort().forEach(d=>{const x=byDate[d],m=x.late+x.early;if(Number.isSafeInteger(m)&&m>0){const c=(r.absChoice||{})[d];
+  Object.keys(byDate).sort().forEach(d=>{const x=byDate[d],m=x.late+x.early;if(Number.isSafeInteger(m)&&m>0){const old=(r.absChoice||{})[d],c=!r.confirmed&&isHourly(e)&&old?.type==='annual'?null:old;
+    if(!r.confirmed&&isHourly(e)&&m<=ABS_ANNUAL_QUICK_MAX&&!c)return;
     const needsManual=m>ABS_ANNUAL_QUICK_MAX;
     const manualOK=!!c&&c.manualSig===absenceManualSig(e,r,d,x.late,x.early,c.type);
     out.push({kind:'part',date:d,late:x.late,early:x.early,min:m,needsManual,manualOK,choice:c?c.type:'',hours:c?absChoiceHours(r,c):null});}});
@@ -4196,7 +4208,7 @@ function effectiveAbsChoices(e,r){
   const choices=r.absChoice||{};
   if(!Object.keys(choices).length||r.confirmed)return choices;
   const pending=new Set([...absencePendingManual(e,r).map(x=>x.date),...staleBatchAnnualDates(e,r)]);
-  return pending.size?Object.fromEntries(Object.entries(choices).filter(([date])=>!pending.has(date))):choices;
+  return pending.size||isHourly(e)?Object.fromEntries(Object.entries(choices).filter(([date,x])=>!pending.has(date)&&!(isHourly(e)&&x?.type==='annual'))):choices;
 }
 function absUnresolved(e,r){return absenceItems(e,r).filter(x=>!x.choice||(!r.confirmed&&x.needsManual&&!x.manualOK));}
 function absenceQuickAnnualAvailable(e,r,date){
@@ -4234,7 +4246,7 @@ function quickAnnualBatch(){
   if(!ym.startsWith('2026-')){toast('2027 行事曆的逐日扣抵尚未驗證，此批次只開放 2026 計薪月份。');return;}
   const batch=[];
   for(const e of state.employees){
-    const r=peekRec(e.id,ym);if(!r||r.confirmed||r.quickAnnualExcluded===true)continue;
+    const r=peekRec(e.id,ym);if(!r||r.confirmed||isHourly(e)||r.quickAnnualExcluded===true)continue;
     for(const x of absenceItems(e,r))if(absenceRoute(x)==='annual'&&!x.choice&&exactAbsDate(x.date)&&x.date.startsWith(ym+'-'))batch.push({e,r,x});
   }
   if(!batch.length){toast('沒有符合條件的待抵充紀錄。');return;}
@@ -4270,7 +4282,7 @@ function quickAnnualExceptionButton(e,r){
   return `<br><button class="btn ghost tiny" onclick="quickAnnualExcluded(${esc(JSON.stringify(e.id))},${!excluded})">${excluded?'本月已排除｜取消':'排除此員工本月批次'}</button>`;
 }
 function staleBatchAnnualDates(e,r,ym){
-  if(r.confirmed)return [];
+  if(r.confirmed||isHourly(e))return [];
   const entries=Object.entries(r.absChoice||{}).filter(([,x])=>x?.batchAnnual);
   if(!entries.length)return [];
   const rows=new Map(absenceItems(e,r).map(x=>[x.date,x]));
@@ -4295,11 +4307,11 @@ function openAbs(auto,mode='manual'){const ym=curYM();let n=0;
     return invalid+items.map((x,i)=>{const pending=!lock&&(!x.choice||(x.needsManual&&!x.manualOK));if(pending)n++;
       const opts=x.kind==='part'?ABS_PART:ABS_FULL;
       const action=x.needsManual&&!lock?'reviewAbs':'setAbs';
-      const optsMarkup=Object.entries(opts).map(([k,t])=>`<option value="${k}"${k===x.choice&&(!x.needsManual||lock||x.manualOK)?' selected':''}>${t}</option>`).join('');
+      const optsMarkup=Object.entries(opts).filter(([k])=>lock||!isHourly(e)||k!=='annual').map(([k,t])=>`<option value="${k}"${k===x.choice&&(!x.needsManual||lock||x.manualOK)?' selected':''}>${t}</option>`).join('');
       const doQuick=v=>'setAbs('+[e.id,'part',x.date,-1,v].map(v=>JSON.stringify(v)).join(',')+')';
       const quickBtn=(v,label,style)=>`<button class="btn ${style} tiny" onclick="${esc(doQuick(v))}">${label}</button>`;
       const quickActions=x.choice?`<span class="pill ok">${esc(x.choice==='annual'?'已核定特休':ABS_PART[x.choice]||'已處理')}</span>${lock?'':' '+quickBtn('','撤回','ghost')}`:
-        lock?'已確認，不可修改':quickBtn('annual','核定特休','primary')+' '+quickBtn('late','維持遲到早退','ghost');
+        lock?'已確認，不可修改':(isHourly(e)?'':quickBtn('annual','核定特休','primary')+' ')+quickBtn('late','維持遲到早退','ghost');
       const sel=quick?quickActions:`<select${dis} onchange="${action}('${e.id}','${x.kind}','${x.date}',${x.idx??-1},this.value)"><option value="">${x.needsManual?'— 選擇人工審批結果 —':'— 請選擇 —'}</option>${optsMarkup}</select>${x.needsManual&&!lock?`<br><span class="pill ${x.manualOK?'ok':'warn'}">${x.manualOK?'已人工審批':'待人工審批'}</span>`:''}`;
       const what=x.kind==='part'?`遲到 ${x.late} 分、早退 ${x.early} 分（共 ${x.min} 分）`:'整天未打卡';
       const hrs=x.kind==='part'&&x.choice&&x.choice!=='late'&&(!x.needsManual||lock||x.manualOK)?`${Math.round(x.hours*60)} 分鐘`:(x.kind==='part'?`<span style="color:var(--muted)">若請假計 ${x.min} 分鐘</span>`:'');
@@ -4308,7 +4320,7 @@ function openAbs(auto,mode='manual'){const ym=curYM();let n=0;
   absenceMode=mode;
   $('absBatchAnnual').hidden=!quick;
   $('absTitle').textContent=quick?'120 分鐘內特休核定':'缺勤人工審批';
-  $('absHelp').textContent=quick?'單日 1～120 分鐘，可按「本月直接抵特休」一次依已簽授權辦理，不用逐筆確認或另送假單。有例外請先排除；按實際分鐘，不進位。':'單日超過 120 分鐘或整天未打卡才列在這裡。請逐筆審批；不先扣任何特休。';
+  $('absHelp').textContent=quick?'計時員工依實際打卡計薪，不列入批次抵特休。其他員工單日 1～120 分鐘，可按「本月直接抵特休」一次依已簽授權辦理，不用逐筆確認或另送假單。有例外請先排除；按實際分鐘，不進位。':'單日超過 120 分鐘或整天未打卡才列在這裡。請逐筆審批；不先扣任何特休。';
   const empty=quick?'本月沒有 120 分鐘內的缺勤':'本月沒有超過 120 分鐘的缺勤或整天未打卡';
   $('absBody').innerHTML=rows||'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">'+empty+'</td></tr>';
   $('absSummary').innerHTML=n?`<b style="color:var(--neg)">還有 ${n} 筆待選擇</b>　選定請假別後，該日的遲到早退不再另外扣薪或扣全勤，改依假別計算。`:'<span class="pill ok">全部已處理</span>';
@@ -4316,6 +4328,7 @@ function openAbs(auto,mode='manual'){const ym=curYM();let n=0;
 function closeAbs(){$('absModal').classList.remove('on');if(activeView()==='workbench')workbenchRefocus();else renderActive();}
 function reviewAbs(eid,kind,date,idx,v){return setAbs(eid,kind,date,idx,v,true);}
 function setAbs(eid,kind,date,idx,v,manual){const r=mrec(eid);if(r.confirmed)return;
+  if(v==='annual'&&isHourly(emp(eid))){toast('計時員工的缺勤不抵特休；正式特休請走請假登記。');return openAbs(false,absenceMode);}
   if(r.days.some(d=>d.leaveDesk===true&&leaveDeskDayKey(d.date)===leaveDeskDayKey(date))){toast('該日已有請假登記，請先到出勤日曆核對。');return openAbs(false,absenceMode);}
   let minutes=0,reviewed=false;
   if(kind==='part'){const e=emp(eid),row=e&&absenceItems(e,r).find(x=>x.kind==='part'&&x.date===date),actual=row?.min;
