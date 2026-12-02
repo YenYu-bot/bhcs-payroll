@@ -60,7 +60,7 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  assert.equal((await r("leavePortalApply(claim('sick'),first)")).ok,true);
  assert.equal(read('raw().days[0].leaveDeskFull'),true);
  assert.deepEqual(read('[amounts().attendance,amounts().sick,calc().leave.sick]'),[967,599,1]);
- assert.match(read('calc().warns.join(" ")'),/普通病假整班按 1 日計/);
+ assert.match(read('calc().warns.join(" ")'),/普通病假按當日淨排班折算/);
  r('delete raw().days[0].leaveDeskFull'); // Older imports have only the exact shift hours.
  assert.deepEqual(read('[amounts().attendance,amounts().sick,calc().leave.sick]'),[967,599,1]);
  r('raw().overrides["全勤獎金"]=0');
@@ -74,12 +74,20 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  const sickPart=await r("leaveDeskRegister({id:'calc-fixture-id',date:day,type:'sick',full:false,hours:3.25},leaveDeskInspect('calc-fixture-id',day).token)");
  assert.equal(sickPart.ok,true);
  assert.equal(read('raw().days[0].leaveDeskFull'),false);
- assert.equal(read('calc().leave.sick'),0.41);
- assert.equal(read('amounts().sick'),244);
- r('raw().days[0].hours=6.5'); // Explicit partial stays partial.
- assert.equal(read('calc().leave.sick'),0.81);
+ assert.equal(read('calc().leave.sick'),0.5);
+ assert.equal(read('amounts().sick'),300);
+ r('raw().days[0].hours=6.5'); // The entire shift still equals one day.
+ assert.equal(read('calc().leave.sick'),1);
  r('delete raw().days[0].leaveDeskFull;raw().days.push({date:day,status:"work",kind:"work",hours:1,in:"13:30",out:"14:30",punches:2})');
  assert.equal(read('calc().leave.sick'),0.81,'a mixed attendance day is not promoted automatically');
+ assert.match(read('calc().leavePayrollBlocks.join(" ")'),/病假時數.*不符/);
+ r('raw().days.pop();raw().days[0].hours=3.25');
+ assert.equal(read('calc().leave.sick'),0.5);
+ r(`Object.assign(emp("calc-fixture-id").sched.d1,{wStart:"13:30",wEnd:"21:30"});state.settings.seasons={winterStart:day,winterEnd:day};raw().days[0].hours=3.75;raw().days.push({...raw().days[0],date:"2026-11-17",wk:"二",hours:3.25});`);
+ assert.equal(read('calc().leave.sick'),1,'a mixed term and vacation month resolves the divisor per date');
+ assert.match(read('calc().warns.join(" ")'),/3.75 ÷ 7.5.*3.25 ÷ 6.5/);
+ r('raw().snapshot=calc();raw().confirmed=true;state.settings.seasons={}');
+ assert.equal(read('leaveBefore(emp("calc-fixture-id"),"2026-12").sick'),1,'new locked snapshots preserve the exact sick-day total');
  r('setup()');
  const p=await r("leavePortalApply(claim('personal',{start:'13:30',end:'17:30',minutes:240}),first)");
  assert.equal(p.ok,false); assert.match(p.error,/部分時段/);assert.equal(read('nWrites'),0);
