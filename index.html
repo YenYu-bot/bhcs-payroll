@@ -1640,7 +1640,7 @@ function editLeaveBasis(eid,start,end){const e=emp(eid),c=computeLive(e,curYM(),
  try{recordLeaveBasis(e,o,Number(raw),note,false);addLog('核對遞延特休原年度工資',fd(start)+'～'+fd(end-DAY)+' 日薪 '+raw+'；'+note,curYM(),eid);save();renderSlips();}catch(err){toast(err.message);}}
 function deferredBasisBlock(e,c){if(!c.deferredDetails?.length||c.locked)return '';return '<div class="note" style="border-color:#c0392b"><b>遞延特休原年度工資'+(c.settlementBlocked?'：待補資料，以下僅未完成草稿，不可付款':'：已填基準，仍須審核本次結算')+'</b>'+c.deferredDetails.map(x=>'<p>'+esc(x.basis.ok?x.basis.source:x.basis.reason)+(x.origin?' <button class="btn ghost tiny" onclick="editLeaveBasis('+esc(JSON.stringify(e.id))+','+x.origin.start+','+x.origin.end+')">核對／更正原年度基準</button>':'')+'</p>').join('')+'</div>';}
 /* 請假服務與本機薪資分開；短效伺服器核對不是跨系統交易。 */
-const LEAVE_CLOSE_WINDOW_MS=120000;
+const LEAVE_CONFIRM_WINDOW_MS=10*60*1000, LEAVE_OUTPUT_WINDOW_MS=2*60*1000;
 let leaveCloseCheck=null, leaveCloseGeneration=0;
 function invalidateLeaveCloseCheck(){leaveCloseCheck=null;leaveCloseGeneration++;}
 function verifiedLeaveClose(ym, counts, startedAt){
@@ -1649,9 +1649,10 @@ function verifiedLeaveClose(ym, counts, startedAt){
   leaveCloseCheck={ym,counts:{...counts},at:startedAt,epoch:dataEpoch};
   return leaveCloseCheck;
 }
-function leaveCloseBlock(ym){
+function leaveCloseBlock(ym,forOutput=false){
   const c=leaveCloseCheck, age=c?Date.now()-c.at:Infinity;
-  if(!c||c.ym!==ym||c.epoch!==dataEpoch||age<0||age>=LEAVE_CLOSE_WINDOW_MS)return '本月正式假單未取得兩分鐘內的伺服器核對，不能確認或正式輸出；請到「請假登記 → 主管審核 → 核對本月薪資」。';
+  const maxAge=forOutput?LEAVE_OUTPUT_WINDOW_MS:LEAVE_CONFIRM_WINDOW_MS;
+  if(!c||c.ym!==ym||c.epoch!==dataEpoch||age<0||age>=maxAge)return '本月正式假單未取得'+(forOutput?' 2 分鐘內的伺服器核對，不能正式輸出':' 10 分鐘內的伺服器核對，不能確認薪資')+'；請到「請假登記 → 主管審核 → 核對本月薪資」。';
   const {pending,needsProof,approved,unknown}=c.counts;
   if(pending+needsProof+approved+unknown)return '本月正式假單仍待處理：待審核 '+pending+'、待補證明 '+needsProof+'、已核准待入考勤 '+approved+'、狀態待核 '+unknown+'；暫不可確認或正式輸出。';
   return '';
@@ -1662,9 +1663,9 @@ async function runLeaveCloseCheck(ym, readCounts){
   if(sec.locked||!localDB.ready||ym!==curYM())throw Error('請先解鎖薪資，並使用薪資系統目前選取的月份。');
   const counts=await readCounts();
   if(generation!==leaveCloseGeneration||epoch!==dataEpoch||ym!==curYM()||sec.locked)throw Error('核對期間月份、登入或資料已變更，請重新核對。');
-  if(Date.now()-startedAt>=LEAVE_CLOSE_WINDOW_MS)throw Error('請假核對逾時，請重試。');
+  if(Date.now()-startedAt>=LEAVE_OUTPUT_WINDOW_MS)throw Error('請假核對逾時，請重試。');
   verifiedLeaveClose(ym,counts,startedAt);
-  return leaveCloseBlock(ym)||'伺服器核對：本月沒有未處理的正式假單。兩分鐘內可確認或正式輸出，逾時需重核。';
+  return leaveCloseBlock(ym)||'伺服器核對：本月沒有未處理的正式假單。可在 10 分鐘內逐位確認；正式匯出或列印須使用最近 2 分鐘的核對結果。';
 }
 function openLeaveCloseReview(){
   document.querySelector('.step[data-v="leaveDesk"]').click();
@@ -1680,7 +1681,7 @@ function payrollReadyForOutput(notify=true){
   const records=roster.map(x=>x.r);
   if(records.some(r=>!r?.confirmed||!r.snapshot))return stop('尚有薪資單未確認；可預覽或列印內部草稿，確認全部後才能正式輸出');
   if(records.some(r=>r.snapshot.settlementBlocked||r.snapshot.pendingReviews))return stop('已確認資料仍有未完成核算，請先核對，暫不可正式輸出');
-  const leaveBlock=leaveCloseBlock(curYM());if(leaveBlock)return stop(leaveBlock);
+  const leaveBlock=leaveCloseBlock(curYM(),true);if(leaveBlock)return stop(leaveBlock);
   return true;
 }
 let payrollPrintRequest=null;
@@ -3110,7 +3111,7 @@ function clearMonth(){const ym=curYM();if(!confirm('清除 '+ym+' 所有「未�
 
 function attendanceLeaveSyncText(ym, now=Date.now()){
   const c=leaveCloseCheck, age=c?now-c.at:Infinity;
-  if(!c||c.ym!==ym||c.epoch!==dataEpoch||age<0||age>=LEAVE_CLOSE_WINDOW_MS)
+  if(!c||c.ym!==ym||c.epoch!==dataEpoch||age<0||age>=LEAVE_CONFIRM_WINDOW_MS)
     return '員工假單尚未核對或核對已過期；未帶入的假單不列入下表。';
   const n=c.counts;
   return '最近一次核對：已核准待帶入 '+n.approved+' 筆、待審 '+n.pending+' 筆、待補件 '+n.needsProof+' 筆、待核對 '+n.unknown+' 筆；以上不列入下表。';
@@ -3733,7 +3734,10 @@ function renderSlips(){
   const wrap=$('slips'),stat=$('statRow');
   const {wm}=payLabel(),ym=curYM(),roster=payrollMonthRoster(ym);
   const leaveBlock=leaveCloseBlock(ym);
-  $('leaveCloseStatus').innerHTML='<b>本月正式假單核對</b>：'+esc(leaveBlock||'短效伺服器核對已通過；送出新假單仍可能改變結果，正式出單前請重核。')+' <button class="btn ghost tiny" onclick="openLeaveCloseReview()">前往主管審核</button>';
+  const leaveStatusText=leaveBlock||(leaveCloseBlock(ym,true)
+    ?'核對仍在 10 分鐘內，可以逐位確認；正式輸出前請重新核對。'
+    :'核對已通過。確認效期 10 分鐘；正式匯出或列印須使用最近 2 分鐘的結果。');
+  $('leaveCloseStatus').innerHTML='<b>本月正式假單核對</b>：'+esc(leaveStatusText)+' <button class="btn ghost tiny" onclick="openLeaveCloseReview()">前往主管審核</button>';
   if(!roster.length){wrap.innerHTML='<div class="empty">'+(state.employees.length?'本月沒有應列入薪資的人員。':'請先建立員工並填寫出勤。')+'</div>';stat.innerHTML='';return;}
   let tNet=0,tGross=0,tDed=0,tEr=0,nConf=0;
   wrap.innerHTML=roster.map(member=>{

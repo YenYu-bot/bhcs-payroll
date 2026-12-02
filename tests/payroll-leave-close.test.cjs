@@ -33,8 +33,19 @@ run(`
   await assert.rejects(run('runLeaveCloseCheck(ym,async()=>{throw Error("offline")})'),/offline/);
   assert.equal(run('payrollReadyForOutput(false)'),false);
   await assert.rejects(run('runLeaveCloseCheck(ym,async()=>{invalidateLeaveCloseCheck();return empty})'),/變更/);
-  run('verifiedLeaveClose(ym,empty,Date.now()-LEAVE_CLOSE_WINDOW_MS)');
-  assert.equal(run('payrollReadyForOutput(false)'),false);
+  run('verifiedLeaveClose(ym,empty,Date.now()-LEAVE_OUTPUT_WINDOW_MS)');
+  assert.equal(run('leaveCloseBlock(ym)'),'', 'confirmation still allowed after two minutes');
+  assert.match(run('leaveCloseBlock(ym,true)'),/2 分鐘/);
+  assert.equal(run('payrollReadyForOutput(false)'),false, 'formal Excel, Word and print share this guard');
+  run('r.confirmed=false;r.snapshot=null');
+  assert.equal(run('setConfirm(e.id,true)'),true,'real confirmation entry uses the longer window');
+  run('r.confirmed=false;r.snapshot=null;verifiedLeaveClose(ym,empty,Date.now()-LEAVE_CONFIRM_WINDOW_MS)');
+  assert.match(run('leaveCloseBlock(ym)'),/10 分鐘/);
+  assert.equal(run('setConfirm(e.id,true)'),false);
+  run('verifiedLeaveClose(ym,{...empty,approved:1},Date.now()-300000)');
+  assert.equal(run('setConfirm(e.id,true)'),false,'a recent but nonzero count never allows confirmation');
+  run('verifiedLeaveClose(ym,empty,Date.now()-300000);invalidateLeaveCloseCheck()');
+  assert.equal(run('setConfirm(e.id,true)'),false,'logout/refresh invalidation still blocks');
   await assert.rejects(run('runLeaveCloseCheck(ym,async()=>({pending:0}))'),/不完整/);
   assert.equal(run('payrollReadyForOutput(false)'),false);
 

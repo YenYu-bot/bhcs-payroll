@@ -47,7 +47,8 @@ run(`
   run("mrec(e.id).att.family=1.5; renderAtt(); openAttendanceLeave('a','family')");
   assert.match(element('attBody').innerHTML,/1 小時 30 分鐘 · 1 筆/);
   assert.match(element('detWrap').innerHTML,/手動補登（未分日）/);
-  assert.match(run("attendanceLeaveSyncText(curYM(),leaveCloseCheck.at+121000)"),/過期/);
+  assert.match(run("attendanceLeaveSyncText(curYM(),leaveCloseCheck.at+121000)"),/最近一次核對/);
+  assert.match(run("attendanceLeaveSyncText(curYM(),leaveCloseCheck.at+600000)"),/過期/);
   run(`emp(e.id).sched.d6={type:'rest',start:'09:00',end:'12:00'}; mrec(e.id).annualEvents.push({date:'2026-11-07',hours:3}); renderAtt(); openAttendanceLeave('a','annual')`);
   assert.match(element('attBody').innerHTML,/13 小時 · 2 筆｜休息日另列 1 筆（待處理 1 筆）/);
   assert.match(element('detWrap').innerHTML,/2026-11-07.*3 小時.*休息日・待人工核對（不列入一般假別時數）/s);
