@@ -139,3 +139,70 @@ assert.equal(run("r.absChoice[date].min"),45);
 assert.equal(run("leaveStatus(e,refXFor(e,'2026-12')).partialShort['2026-12']"),undefined);
 assert.equal(run("compute(e,'2026-12').net"),12345);
 console.log('PASS batch: booked leave retained across months, exact fit allowed, and anniversary/new grants and confirmed snapshots preserved.');
+
+run(`
+const pt={id:'synthetic-hourly',name:'合成計時',rate:200,payType:'hourly',hire:'2024-01-01',sched:defaultSched(),leaveSystem:'anniv',hourBasis:'sched',lateePolicy:'annualOffset',lateFallback:'deduct'};
+state.employees=[pt];const prc=mrec(pt.id),dts=[3,4,7,10,11,14,21,24,25].map(n=>'2026-11-'+String(n).padStart(2,'0'));
+prc.days=dts.map((date,i)=>({date,wk:wkOf(date),kind:'work',status:'work',wh:[202,209,187,206,206,188,196,204,206][i],punches:2}));
+prc.lateEvents=[10,8,0,8,7,0,0,9,7].map((early,i)=>({date:dts[i],early})).filter(x=>x.early);
+const ptResult=()=>{const q=computeLive(pt,curYM(),prc);return [val(q.earnings,'工時工資'),val(q.earnings,'假日/特休照給'),q.late.totalMin,q.late.deduct,q.leave.annualH,q.annualLeft];};
+const baselinePt=ptResult();
+quickAnnualBatch();setAbs(pt.id,'part',dts[0],-1,'annual');
+`);
+assert.deepEqual(json('Object.keys(prc.absChoice)'),[]);
+assert.deepEqual(json('baselinePt.slice(0,5)'),[6013,0,49,0,0]);
+run("for(const x of prc.lateEvents)prc.absChoice[x.date]={type:'annual',hours:x.early/60,min:x.early,batchAnnual:curYM()};const legacyPts=JSON.stringify(prc.absChoice)");
+assert.deepEqual(json('ptResult()'),json('baselinePt'),'already entered draft batch no longer adds 163 or uses annual leave');
+assert.equal(run("JSON.stringify(prc.absChoice)"),run('legacyPts'),'historical draft evidence remains stored');
+run("prc.annualEvents=[{date:'2026-11-26',hours:.5}]");
+assert.deepEqual(json('ptResult().slice(0,5)'),[6013,100,49,0,.5],'separately recorded paid annual leave is retained');
+run("prc.lateEvents.push({date:'2026-11-27',late:121});reviewAbs(pt.id,'part','2026-11-27',-1,'annual')");
+assert.equal(run("absencePendingManual(pt,prc).length"),1);
+run("reviewAbs(pt.id,'part','2026-11-27',-1,'late')");
+assert.equal(run("absencePendingManual(pt,prc).length"),0);
+run("prc.confirmed=true;prc.snapshot={gross:6176,net:5899}");
+assert.equal(run("compute(pt).net"),5899);
+console.log('PASS hourly works from punch minutes, with no absence-to-annual offset or double wage deduction; approved leave and locked slip retained.');
+run(`
+const checkPunchPreset=(basis,minutes)=>{
+  pt.hourBasis=basis;
+  const fresh=blankRec(),date='2026-11-03';
+  pt.sched.d2={type:'work',start:'09:00',end:'16:00'};
+  fresh.days=[{date,wk:wkOf(date),kind:'work',status:'work',in:'09:00',out:'15:11',wh:minutes,punches:2}];
+  fresh.lateEvents=[{date,early:49}];
+  state.months[curYM()][pt.id]=fresh;
+  const p=computeLive(pt,curYM(),fresh);
+  return [val(p.earnings,'工時工資'),p.late.deduct,p.leavePayrollBlocks.some(x=>x.includes('計時出勤'))];
+};
+`);
+for(const preset of ['punch','sched']){
+  assert.deepEqual(json(`checkPunchPreset('${preset}',371)`),[1237,0,false]);
+  assert.deepEqual(json(`checkPunchPreset('${preset}',0)`),[0,0,true]);
+}
+console.log('PASS both saved hourly presets use verified work minutes and block unverified hours.');
+
+run(`
+pt.hourBasis='punch';det={id:pt.id,kind:'day'};renderDet=()=>{};
+const splitDate='2026-11-03',splitRec=blankRec();
+state.months[curYM()][pt.id]=splitRec;
+const splitDay={date:splitDate,wk:wkOf(splitDate),kind:'work',status:'work',in:'09:00',out:'17:00',wh:360,punches:4,hours:null};
+splitRec.days=[splitDay];
+const splitCompute=()=>computeLive(pt,curYM(),splitRec);
+`);
+assert.equal(run("val(splitCompute().earnings,'工時工資')"),1200);
+run("editDet(0,'out','16:55')");
+assert.equal(run("splitDay.wh"),360,'do not replace imported minutes with the outer punch span');
+assert.match(run("payrollBlockReason(splitCompute())"),/多段打卡已修改.*淨「計入時數」/);
+assert.equal(run('setConfirm(pt.id,true)'),false);
+run("editDet(0,'hours',355/60)");
+assert.equal(run("val(splitCompute().earnings,'工時工資')"),1183);
+assert.doesNotMatch(run("payrollBlockReason(splitCompute())"),/多段打卡已修改/);
+run("editDet(0,'out','16:50')");
+assert.equal(run('splitDay.hours'),null,'new punch edit invalidates previous net-hour confirmation');
+assert.equal(run('setConfirm(pt.id,true)'),false);
+run("splitDay.wh=475;splitDay.out='16:55'");
+assert.equal(run("val(splitCompute().earnings,'工時工資')"),0,'legacy edited split with no verified net cannot count the gap');
+run("splitRec.confirmed=true;splitRec.snapshot={net:1583};editDet(0,'hours',355/60)");
+assert.equal(run("compute(pt).net"),1583);
+assert.equal(run('splitDay.hours'),null,'locked time evidence remains unchanged');
+console.log('PASS split-shift punch edits need verified net work minutes; 360/355-minute wages and locked history preserved.');
