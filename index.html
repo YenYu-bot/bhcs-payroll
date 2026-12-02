@@ -865,6 +865,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <p><b id="extraBudgetTeacher"></b><br><span id="extraBudgetBasis"></span></p>
     <p>只拆你輸入的預算。這筆預算包含本月應付加班費，不是加在已列的加班費上。津貼先保守算入正常工資基礎。</p>
     <p><label for="extraBudgetAmount">本月額外預算（元，不含底薪、全勤）</label><br><input id="extraBudgetAmount" type="number" min="0" max="99999999" step="1" inputmode="numeric" required style="width:100%"></p>
+    <p><label for="extraBudgetPremium">加班費加給（元，選填）</label><br><input id="extraBudgetPremium" type="number" min="0" max="99999999" step="1" inputmode="numeric" placeholder="0" style="width:100%"><small>有實際加班才可填。從原本分配給津貼的金額移入加班費，不增加總預算，也不改加班時數。</small></p>
     <p><label for="extraBudgetRate">核實的正常時薪（未含這筆津貼）</label><br><input id="extraBudgetRate" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:100%"><small>須含應列入的全勤、既有津貼等正常工時工資。</small></p>
     <p><label for="extraBudgetDivisor">這筆津貼的正常工時折算時數</label><br><input id="extraBudgetDivisor" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:100%"><small id="extraBudgetDivisorHint"></small></p>
     <p><label><input id="extraBudgetAck" type="checkbox" required> 已核對本月出勤無遺漏、工時分類及工資基礎正確。</label></p>
@@ -2619,8 +2620,8 @@ function computeLive(e,ym,r,budgetEvidence=null){
     if(budgetEvidence)budgetEvidence.basis=basis;
     if(r.extraBudgetDraft&&!r.confirmed){
       const z=r.extraBudgetDraft, x=!basis.error&&!basis.conflict&&validExtraBudgetDraft(z)&&!z.stale&&z.sig===basis.sig&&z.rate+1e-9>=basis.rate
-        ?splitExtraBudget(z.pool,Math.max(z.rate,basis.rate),z.divisor,basis.factor,basis.committedOT):null;
-      if(!x||x.short){
+        ?splitExtraBudgetWithPremium(z.pool,Math.max(z.rate,basis.rate),z.divisor,basis.factor,basis.committedOT,z.premium):null;
+      if(!x||x.short||x.error){
         const error='額外預算拆分已失效。請重新試算帶入，或移除拆分，再確認薪資。';
         extraBudgetStatus={active:false,error};floorBlock(error);
       }else{
@@ -2629,9 +2630,9 @@ function computeLive(e,ym,r,budgetEvidence=null){
         if(x.allowance){earnings.push([EXTRA_BUDGET_ALLOWANCE,x.allowance]);customE.push(EXTRA_BUDGET_ALLOWANCE);}
         payableOT=displayedOT=x.ot;
         extraBudgetStatus={active:true,ot:x.ot,allowance:x.allowance};
-        if(x.allowance){
+        if(x.allowance||x.premium){
           const sig=JSON.stringify([1,z.sig,z.pool,z.rate,z.divisor,x.ot,x.allowance,e.labor,e.laborGrade,e.health,e.healthGrade,e.pensionGrade,e.pensionSelf,r.pensionBasis,r.laborParts,r.overrides]);
-          decide('extraBudgetPayroll','核對額外津貼的薪資相關項目','津貼已算入本次加班工資基礎。請核對勞健保投保、勞退提繳、扣繳及受工資基礎影響的其他項目；此工具不會自動調級距或回算。',x.allowance,sig,true);
+          decide('extraBudgetPayroll','核對額外津貼的薪資相關項目','津貼已算入本次加班工資基礎。請核對勞健保投保、勞退提繳、扣繳及受工資基礎影響的其他項目；此工具不會自動調級距或回算。'+(x.premium?' 加班費加給不當然免稅，請依免稅標準核對。':''),x.allowance||x.premium,sig,true);
         }
       }
     }
@@ -3566,6 +3567,15 @@ function splitExtraBudget(pool,baseRate,divisor,factor,committedOT){
   while(lo<hi){const m=Math.floor((lo+hi)/2);if(m>=need(pool-m))hi=m;else lo=m+1;}
   return {pool,ot:lo,allowance:pool-lo,short:0,rate:baseRate+(pool-lo)/divisor,statutory:Math.ceil((baseRate+(pool-lo)/divisor)*factor)};
 }
+function splitExtraBudgetWithPremium(pool,baseRate,divisor,factor,committedOT,premium=0){
+  if(!Number.isSafeInteger(premium)||premium<0||premium>99999999)return null;
+  const x=splitExtraBudget(pool,baseRate,divisor,factor,committedOT);
+  if(!x||x.short||!premium)return x;
+  if(!factor)return {error:'本月沒有核實的實際加班，不可用加班費加給。'};
+  if(premium>x.allowance)return {error:'加給最多可填 '+N(x.allowance)+' 元；若要多給，請增加總預算再試算。'};
+  const allowance=x.allowance-premium,rate=baseRate+allowance/divisor;
+  return {...x,ot:x.ot+premium,allowance,rate,statutory:Math.ceil(rate*factor),premium};
+}
 const EXTRA_BUDGET_ALLOWANCE='額外預算津貼';
 const EXTRA_BUDGET_OT_LABELS=['加班費',SCHOOL_LABELS[1],SCHOOL_LABELS[2],SCHOOL_LABELS[4]];
 function extraBudgetFacts(e,ym,r,{events,rate,payable,displayed,hours,pr,missing,pending,restDays,reviews,blocks}){
@@ -3595,6 +3605,7 @@ function extraBudgetFacts(e,ym,r,{events,rate,payable,displayed,hours,pr,missing
 }
 function validExtraBudgetDraft(z){
   return isRecord(z)&&z.v===1&&Number.isSafeInteger(z.pool)&&z.pool>=0&&z.pool<=99999999&&
+    (z.premium===undefined||Number.isSafeInteger(z.premium)&&z.premium>=0&&z.premium<=99999999)&&
     Number.isFinite(z.rate)&&z.rate>0&&z.rate<=1000000&&Number.isFinite(z.divisor)&&z.divisor>0&&z.divisor<=1000000&&
     typeof z.sig==='string'&&z.sig.length>0&&z.sig.length<=200000&&
     (z.stale===undefined||z.stale===true);
@@ -3609,7 +3620,8 @@ function extraBudgetEvidence(e,ym){
 function extraBudgetInput(){
   const pool=extraBudgetInteger($('extraBudgetAmount').value),rate=Number($('extraBudgetRate').value),divisor=Number($('extraBudgetDivisor').value);
   if(pool===null||!Number.isFinite(rate)||rate<=0||rate>1000000||!Number.isFinite(divisor)||divisor<=0||divisor>1000000||!$('extraBudgetAck').checked)return null;
-  return {pool,rate,divisor};
+  const premium=extraBudgetInteger($('extraBudgetPremium').value||'0');
+  return premium===null?null:{pool,rate,divisor,premium};
 }
 function extraBudgetCanEdit(){return localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.error&&!persistence.freezeCount;}
 function extraBudgetDropPreview(){if(extraBudgetDialog)extraBudgetDialog.preview=null;const out=$('extraBudgetOut');if(out)out.textContent='';const b=$('extraBudgetApply');if(b)b.hidden=true;}
@@ -3621,21 +3633,21 @@ async function commitExtraBudgetDraft(eid,ym,preview){
     const basis=preview&&extraBudgetEvidence(e,ym);
     if(preview&&(basis.error||basis.conflict||basis.sig!==preview.sig||!validExtraBudgetDraft(preview)||preview.rate+1e-9<basis.rate))
       throw Error(basis.error||'出勤或工資基礎已變更，或已有手動加班費覆寫，請先核對再試算。');
-    const x=preview&&splitExtraBudget(preview.pool,Math.max(preview.rate,basis.rate),preview.divisor,basis.factor,basis.committedOT);
-    if(preview&&(!x||x.short))throw Error('尚有加班費差額，不可帶入。請提高預算並重新試算。');
+    const x=preview&&splitExtraBudgetWithPremium(preview.pool,Math.max(preview.rate,basis.rate),preview.divisor,basis.factor,basis.committedOT,preview.premium);
+    if(preview&&(!x||x.short||x.error))throw Error(x?.error||'尚有加班費差額，不可帶入。請提高預算並重新試算。');
     if(!preview&&!r.extraBudgetDraft)return false;
     const expected=JSON.stringify(state),next=JSON.parse(expected),row=next.months[ym][eid];
-    if(preview)row.extraBudgetDraft={v:1,pool:preview.pool,rate:preview.rate,divisor:preview.divisor,sig:preview.sig};
+    if(preview)row.extraBudgetDraft={v:1,pool:preview.pool,rate:preview.rate,divisor:preview.divisor,...(preview.premium?{premium:preview.premium}:{}),sig:preview.sig};
     else delete row.extraBudgetDraft;
     if(row.reviews)delete row.reviews.extraBudgetPayroll;
-    next.log=(next.log||[]).concat({t:new Date().toISOString(),action:preview?'帶入額外預算草稿':'移除額外預算草稿',detail:x?'加班費合計 '+x.ot+' 元；津貼 '+x.allowance+' 元':'',ym,emp:String(e.name||'')}).slice(-3000);
+    next.log=(next.log||[]).concat({t:new Date().toISOString(),action:preview?'帶入額外預算草稿':'移除額外預算草稿',detail:x?'加班費合計 '+x.ot+' 元；津貼 '+x.allowance+' 元'+(x.premium?'；其中加班費加給 '+x.premium+' 元':''):'',ym,emp:String(e.name||'')}).slice(-3000);
     await replaceLocalState(next,sec.key,sec.salt,epoch,expected,sec.pendingCloud);
     savedOK();schedulePush();return true;
   });
 }
 async function applyExtraBudget(){
   const z=extraBudgetDialog,p=z?.preview,b=$('extraBudgetApply');
-  if(!p||JSON.stringify(extraBudgetInput())!==JSON.stringify({pool:p.pool,rate:p.rate,divisor:p.divisor})){extraBudgetDropPreview();return;}
+  if(!p||JSON.stringify(extraBudgetInput())!==JSON.stringify({pool:p.pool,rate:p.rate,divisor:p.divisor,premium:p.premium})){extraBudgetDropPreview();return;}
   if(!confirm('帶入 '+z.ym+' 的薪資草稿？加班費會更新為試算合計，不會重複新增或自動確認。'))return;
   b.disabled=true;
   try{if(await commitExtraBudgetDraft(z.eid,z.ym,p)){closeExtraBudget();renderSlips();toast('已帶入本月草稿，尚未確認薪資。');}}
@@ -3665,7 +3677,7 @@ function closeExtraBudget(){
   const d=$('extraBudgetBox');
   if(d?.open)d.close();
   extraBudgetDropPreview();extraBudgetDialog=null;
-  for(const id of ['extraBudgetAmount','extraBudgetRate','extraBudgetDivisor','extraBudgetOut','extraBudgetTeacher','extraBudgetBasis']){const el=$(id);if(el){if(id==='extraBudgetOut'||id==='extraBudgetTeacher'||id==='extraBudgetBasis')el.textContent='';else el.value='';}}
+  for(const id of ['extraBudgetAmount','extraBudgetPremium','extraBudgetRate','extraBudgetDivisor','extraBudgetOut','extraBudgetTeacher','extraBudgetBasis']){const el=$(id);if(el){if(id==='extraBudgetOut'||id==='extraBudgetTeacher'||id==='extraBudgetBasis')el.textContent='';else el.value='';}}
   const check=$('extraBudgetAck');if(check)check.checked=false;
 }
 function openExtraBudget(eid){
@@ -3680,6 +3692,12 @@ function openExtraBudget(eid){
   if(!basis.error){
     if(basis.rate>0)$('extraBudgetRate').value=(Math.ceil(basis.rate*100)/100).toFixed(2);
     if(!isHourly(e))divisor.value='240';
+    const saved=state.months[ym]?.[eid]?.extraBudgetDraft;
+    if(validExtraBudgetDraft(saved)){
+      $('extraBudgetAmount').value=String(saved.pool);
+      $('extraBudgetPremium').value=saved.premium?String(saved.premium):'';
+      if(!saved.stale&&saved.sig===basis.sig){$('extraBudgetRate').value=String(saved.rate);divisor.value=String(saved.divisor);}
+    }
   }
   $('extraBudgetBasis').textContent=basis.error||'系統參考時薪 '+D2(basis.rate)+' 元／小時；本月加班 '+D2(basis.hours)+' 小時。';
   $('extraBudgetBox').showModal();
@@ -3694,17 +3712,19 @@ function runExtraBudget(ev){
   if(basis.error){out.textContent=basis.error;return;}
   const input=extraBudgetInput();
   if(!input){
-    out.textContent='請填整數預算、核實時薪和折算時數，並勾選已核對出勤與工資基礎。';return;
+    out.textContent='請填整數預算與加給（可留空）、核實時薪和折算時數，並勾選已核對出勤與工資基礎。';return;
   }
-  const {pool,rate,divisor}=input;
+  const {pool,rate,divisor,premium}=input;
   if(rate+1e-9<basis.rate){out.textContent='核實時薪不可低於目前系統參考值 '+D2(basis.rate)+' 元；請向上填到可用精度。';return;}
-  const x=splitExtraBudget(pool,Math.max(rate,basis.rate),divisor,basis.factor,basis.committedOT);
+  const x=splitExtraBudgetWithPremium(pool,Math.max(rate,basis.rate),divisor,basis.factor,basis.committedOT,premium);
+  if(x?.error){out.textContent=x.error;return;}
   if(!x){out.textContent='金額或時數超出可試算範圍，請核對輸入。';return;}
   out.innerHTML='<strong>'+ (x.short?'預算不足，須另補 '+N(x.short)+' 元':'建議拆分')+'</strong><br>加班費 <b>'+N(x.ot)+' 元</b>　津貼 <b>'+N(x.allowance)+' 元</b><br>'+
     '本次試算加班底線 '+N(x.statutory)+' 元；含津貼的工資基礎約 '+D2(x.rate)+' 元／小時。'+
+    (x.premium?' 其中加班費加給 '+N(x.premium)+' 元；超過免稅標準的部分請列入薪資所得。':'')+
     (basis.committedOT?' 已保留既有應付加班 '+N(basis.committedOT)+' 元，不是另加一筆。':'')+
     '<br>'+ (x.short?'調高預算後才能帶入。':basis.conflict?'若要帶入，須先移除手動加班費覆寫或同名津貼。':'可帶入本月草稿，不會自動確認或扣抵已付金額。');
-  if(!x.short&&!basis.conflict&&extraBudgetCanEdit()){z.preview={v:1,pool,rate,divisor,sig:basis.sig};$('extraBudgetApply').hidden=false;}
+  if(!x.short&&!basis.conflict&&extraBudgetCanEdit()){z.preview={v:1,pool,rate,divisor,premium,sig:basis.sig};$('extraBudgetApply').hidden=false;}
 }
 
 function payrollBlockReason(c){const reasons=[];if(c.deferredNeeds?.length)reasons.push('遞延特休原年度工資依據待核對');reasons.push(...(c.leavePayrollBlocks||[]));return reasons.join('；')||'薪資尚有未完成核算項目';}
