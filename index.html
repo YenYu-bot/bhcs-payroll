@@ -247,7 +247,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 .leave-desk-form .ld-modes label:has(input:checked){background:var(--panel);border-color:var(--accent);color:var(--accent-dk)}
 .leave-desk-form .ld-modes input{margin:0;accent-color:var(--accent)}
 .leave-desk-form input:disabled,.leave-desk-form select:disabled,.leave-desk-layout button:disabled{opacity:.6;cursor:not-allowed}
-.leave-desk-form [hidden],.leave-desk-layout [hidden]{display:none!important}
+#extraBudgetApply[hidden],.leave-desk-form [hidden],.leave-desk-layout [hidden]{display:none!important}
 .leave-desk-layout .ld-note{font-size:13px;line-height:1.6;color:var(--ink-soft);margin:0;overflow-wrap:anywhere}
 .leave-desk-layout .ld-note.warn{color:var(--neg)}
 .leave-desk-layout .ld-note.good{color:var(--pos)}
@@ -860,7 +860,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 
 <dialog id="extraBudgetBox" oncancel="event.preventDefault();closeExtraBudget()" class="no-print" aria-labelledby="extraBudgetTitle" style="width:min(540px,calc(100vw - 28px));max-height:90vh;overflow:auto;border:1px solid #bfd1d7;border-radius:14px;padding:20px;color:inherit">
-  <form onsubmit="runExtraBudget(event)" oninput="document.getElementById('extraBudgetOut').textContent=''">
+  <form onsubmit="runExtraBudget(event)" oninput="extraBudgetDropPreview()">
     <div class="toolbar"><h3 id="extraBudgetTitle" style="margin:0">額外預算拆分</h3><span class="spacer"></span><button class="btn ghost sm" type="button" onclick="closeExtraBudget()">關閉</button></div>
     <p><b id="extraBudgetTeacher"></b><br><span id="extraBudgetBasis"></span></p>
     <p>只拆你輸入的預算。這筆預算包含本月應付加班費，不是加在已列的加班費上。津貼先保守算入正常工資基礎。</p>
@@ -868,7 +868,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <p><label for="extraBudgetRate">核實的正常時薪（未含這筆津貼）</label><br><input id="extraBudgetRate" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:100%"><small>須含應列入的全勤、既有津貼等正常工時工資。</small></p>
     <p><label for="extraBudgetDivisor">這筆津貼的正常工時折算時數</label><br><input id="extraBudgetDivisor" type="number" min="0.01" step="0.01" inputmode="decimal" required style="width:100%"><small id="extraBudgetDivisorHint"></small></p>
     <p><label><input id="extraBudgetAck" type="checkbox" required> 已核對本月出勤無遺漏、工時分類及工資基礎正確。</label></p>
-    <button class="btn primary" type="submit">開始試算</button>
+    <button class="btn primary" type="submit">開始試算</button> <button type="button" class="btn ghost" id="extraBudgetApply" hidden onclick="applyExtraBudget()">帶入本月草稿</button>
     <p id="extraBudgetOut" class="note" aria-live="polite"></p>
     <small>依據：<a href="https://www.mol.gov.tw/1607/1632/1633/93004/post" target="_blank" rel="noopener noreferrer">勞動部工資與加班費說明</a>。不同工資期間、另有約定或例外出勤請另核。</small>
   </form>
@@ -2610,9 +2610,32 @@ function computeLive(e,ym,r,budgetEvidence=null){
   }
   // 預發只是已付款對帳。保留應發、加班底線與所有投保計算，不用覆寫權繞過。
   const p=r.otAdvance;
-  const payableOT=otPay+(schoolOT?school.fixed+schoolOT.topUp:0);
-  const displayedOT=earnings.filter(([l])=>['加班費',SCHOOL_LABELS[1],SCHOOL_LABELS[2],SCHOOL_LABELS[4]].includes(l)).reduce((n,[,v])=>n+v,0);
-  if(budgetEvidence)Object.assign(budgetEvidence,{events:(r.otEvents||[]).concat(A.ot),rate:hr,payable:payableOT,displayed:displayedOT});
+  let payableOT=otPay+(schoolOT?school.fixed+schoolOT.topUp:0);
+  let displayedOT=earnings.filter(([l])=>EXTRA_BUDGET_OT_LABELS.includes(l)).reduce((n,[,v])=>n+v,0);
+  let extraBudgetStatus=null;
+  if(budgetEvidence||r.extraBudgetDraft){
+    const basis=extraBudgetFacts(e,ym,r,{events:(r.otEvents||[]).concat(A.ot),rate:hr,payable:payableOT,displayed:displayedOT,hours:ot.hours,
+        pr,missing:A.missing,pending:A.pending,restDays:restLeaveReviewDays,reviews,blocks:leavePayrollBlocks});
+    if(budgetEvidence)budgetEvidence.basis=basis;
+    if(r.extraBudgetDraft&&!r.confirmed){
+      const z=r.extraBudgetDraft, x=!basis.error&&!basis.conflict&&validExtraBudgetDraft(z)&&!z.stale&&z.sig===basis.sig&&z.rate+1e-9>=basis.rate
+        ?splitExtraBudget(z.pool,Math.max(z.rate,basis.rate),z.divisor,basis.factor,basis.committedOT):null;
+      if(!x||x.short){
+        const error='額外預算拆分已失效。請重新試算帶入，或移除拆分，再確認薪資。';
+        extraBudgetStatus={active:false,error};floorBlock(error);
+      }else{
+        // 原有定額／分段保留；只把差額加到一般加班列，所有類別合計等於拆分的加班費。
+        earnings=earnings.map(([l,v])=>l==='加班費'?[l,v+x.ot-displayedOT]:[l,v]);
+        if(x.allowance){earnings.push([EXTRA_BUDGET_ALLOWANCE,x.allowance]);customE.push(EXTRA_BUDGET_ALLOWANCE);}
+        payableOT=displayedOT=x.ot;
+        extraBudgetStatus={active:true,ot:x.ot,allowance:x.allowance};
+        if(x.allowance){
+          const sig=JSON.stringify([1,z.sig,z.pool,z.rate,z.divisor,x.ot,x.allowance,e.labor,e.laborGrade,e.health,e.healthGrade,e.pensionGrade,e.pensionSelf,r.pensionBasis,r.laborParts,r.overrides]);
+          decide('extraBudgetPayroll','核對額外津貼的薪資相關項目','津貼已算入本次加班工資基礎。請核對勞健保投保、勞退提繳、扣繳及受工資基礎影響的其他項目；此工具不會自動調級距或回算。',x.allowance,sig,true);
+        }
+      }
+    }
+  }
   const gross=earnings.reduce((s,x)=>s+x[1],0);
   if([...earnings,...deducts].some(([l])=>l.trim()===OT_PREPAID_LABEL)||Object.hasOwn(ov,OT_PREPAID_LABEL)){
     floorBlock('同月預發加班費只能由專用欄位對帳；請移除同名自訂項或覆寫。');
@@ -2633,7 +2656,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const absence={absentDays:A.absent,pendingDays:A.pending,offsetH:D2(L.offsetDays*HPD),pendingH:D2(A.pendingH),absentH:D2(A.absentH),lateMin:L.totalMin,missing:A.missing,total:D2(A.pendingH+A.absentH+L.totalMin/60)};
   const hoursInfo=hrly?{rate:hr,regH:D2(A.regH+(+r.att.extraHours||0)),extraH:D2(+r.att.extraHours||0),holidayH:D2(A.holidayH),offH:D2(A.offH),paidLeaveH:D2(ML.paidLeave),annualH:D2(annualH),
     halfH:D2((sickHalf+menOwn)*HPD),typhoonH:D2(typhoonPaid?A.typhoonH:0),typhoonWorkH:D2(A.typhoonWorkH)}:null;
-  return {annualAdvancePolicy:1,...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
+  return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
     hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
     leave:{sick:D2(sickD),men:D2(menD),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
@@ -3543,19 +3566,17 @@ function splitExtraBudget(pool,baseRate,divisor,factor,committedOT){
   while(lo<hi){const m=Math.floor((lo+hi)/2);if(m>=need(pool-m))hi=m;else lo=m+1;}
   return {pool,ot:lo,allowance:pool-lo,short:0,rate:baseRate+(pool-lo)/divisor,statutory:Math.ceil((baseRate+(pool-lo)/divisor)*factor)};
 }
-function extraBudgetEvidence(e,ym){
-  const source=state.months[ym]?.[e.id];
-  if(!source||(!(source.days||[]).length&&!(source.otEvents||[]).length))return {error:'本月還沒有逐日出勤或加班明細。請先匯入並核對。'};
-  if(source.confirmed)return {error:'本月薪資已確認。請保留原薪資單；本工具只試算未確認的月份。'};
-  const r=normRec(JSON.parse(JSON.stringify(source))), evidence={};
-  const c=computeLive(e,ym,r,evidence);
-  if(!c.pr.employed)return {error:'這位員工在本月未列入計薪。'};
-  if(c.absence.missing||c.absence.pendingDays||c.restLeaveReviewDays?.length||
-     c.reviews.some(x=>['otSources','attend','workMinutes','schoolRules','schoolRestReduction'].includes(x.key)&&x.st==='pending')||
-     c.leavePayrollBlocks.some(s=>/加班|出勤|班表|計薪工時|行事曆|休息日|投票日/.test(s)))
+const EXTRA_BUDGET_ALLOWANCE='額外預算津貼';
+const EXTRA_BUDGET_OT_LABELS=['加班費',SCHOOL_LABELS[1],SCHOOL_LABELS[2],SCHOOL_LABELS[4]];
+function extraBudgetFacts(e,ym,r,{events,rate,payable,displayed,hours,pr,missing,pending,restDays,reviews,blocks}){
+  if(!r||(!(r.days||[]).length&&!(r.otEvents||[]).length))return {error:'本月還沒有逐日出勤或加班明細。請先匯入並核對。'};
+  if(r.confirmed)return {error:'本月薪資已確認，不能帶入或覆蓋。'};
+  if(!pr.employed)return {error:'這位員工在本月未列入計薪。'};
+  if(missing||pending||restDays?.length||
+     reviews.some(x=>['otSources','attend','workMinutes','schoolRules','schoolRestReduction'].includes(x.key)&&x.st==='pending')||
+     blocks.some(s=>/加班|出勤|班表|計薪工時|行事曆|休息日|投票日/.test(s)))
     return {error:'本月出勤、班表或加班仍有待核對事項。請先到出勤或薪資單處理，再拆分。'};
-  const groups=otGrouped(evidence.events);
-  const dateTypes=new Map();
+  const groups=otGrouped(events),dateTypes=new Map();
   for(const g of groups){
     const d=normDate(g.date);if(!d||!d.startsWith(ym+'-')||!['weekday','rest','holiday','offday'].includes(g.type)||g.hours>12||
       (g.type==='weekday'&&g.hours>4)||g.type==='offday')
@@ -3564,13 +3585,86 @@ function extraBudgetEvidence(e,ym){
     dateTypes.set(d,g.type);
   }
   const factor=groups.reduce((s,g)=>s+otPayDay(g.type,g.hours,1,isHourly(e)||g.type==='holiday'&&electionDay26(normDate(g.date))),0);
-  return {factor,hours:c.ot.hours,rate:evidence.rate,committedOT:Math.max(0,evidence.payable,evidence.displayed)};
+  const committedOT=Math.max(0,payable,displayed);
+  const sig=JSON.stringify([1,ym,e.id,e.payType,e.base,e.perfect,e.summer,e.rate,e.sched,e.fixedItems,e.hourBasis,e.brkMin,e.brkAfter,e.wagePerfect,e.wageSummer,
+    state.settings.seasons,state.settings.holidays,r.days,r.att,r.otEvents,r.annualEvents,r.lateEvents,r.absChoice,r.schoolPay,r.calendarReview,r.otherBonus,r.items,
+    rate,payable,displayed,groups,pr.employed]);
+  const conflict=EXTRA_BUDGET_OT_LABELS.concat(EXTRA_BUDGET_ALLOWANCE).some(k=>r.overrides?.[k]!=null&&r.overrides[k]!=='')||
+    (e.fixedItems||[]).concat(r.items||[]).some(i=>String(i.name||'').trim()===EXTRA_BUDGET_ALLOWANCE);
+  return {factor,hours,rate,committedOT,sig,conflict};
+}
+function validExtraBudgetDraft(z){
+  return isRecord(z)&&z.v===1&&Number.isSafeInteger(z.pool)&&z.pool>=0&&z.pool<=99999999&&
+    Number.isFinite(z.rate)&&z.rate>0&&z.rate<=1000000&&Number.isFinite(z.divisor)&&z.divisor>0&&z.divisor<=1000000&&
+    typeof z.sig==='string'&&z.sig.length>0&&z.sig.length<=200000&&
+    (z.stale===undefined||z.stale===true);
+}
+function extraBudgetEvidence(e,ym){
+  const source=state.months[ym]?.[e.id];
+  if(!source)return {error:'本月還沒有逐日出勤或加班明細。請先匯入並核對。'};
+  if(source.confirmed)return {error:'本月薪資已確認，不能帶入或覆蓋。'};
+  const evidence={};computeLive(e,ym,normRec(JSON.parse(JSON.stringify(source))),evidence);
+  return evidence.basis;
+}
+function extraBudgetInput(){
+  const pool=extraBudgetInteger($('extraBudgetAmount').value),rate=Number($('extraBudgetRate').value),divisor=Number($('extraBudgetDivisor').value);
+  if(pool===null||!Number.isFinite(rate)||rate<=0||rate>1000000||!Number.isFinite(divisor)||divisor<=0||divisor>1000000||!$('extraBudgetAck').checked)return null;
+  return {pool,rate,divisor};
+}
+function extraBudgetCanEdit(){return localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.error&&!persistence.freezeCount;}
+function extraBudgetDropPreview(){if(extraBudgetDialog)extraBudgetDialog.preview=null;const out=$('extraBudgetOut');if(out)out.textContent='';const b=$('extraBudgetApply');if(b)b.hidden=true;}
+async function commitExtraBudgetDraft(eid,ym,preview){
+  return dataOp(async epoch=>{
+    if(!extraBudgetCanEdit()||ym!==curYM())throw Error('月份、鎖定或儲存狀態已改變，請重新開啟試算。');
+    const e=emp(eid),r=state.months[ym]?.[eid];
+    if(!e||!r||r.confirmed)throw Error('只可修改尚未確認的薪資草稿。');
+    const basis=preview&&extraBudgetEvidence(e,ym);
+    if(preview&&(basis.error||basis.conflict||basis.sig!==preview.sig||!validExtraBudgetDraft(preview)||preview.rate+1e-9<basis.rate))
+      throw Error(basis.error||'出勤或工資基礎已變更，或已有手動加班費覆寫，請先核對再試算。');
+    const x=preview&&splitExtraBudget(preview.pool,Math.max(preview.rate,basis.rate),preview.divisor,basis.factor,basis.committedOT);
+    if(preview&&(!x||x.short))throw Error('尚有加班費差額，不可帶入。請提高預算並重新試算。');
+    if(!preview&&!r.extraBudgetDraft)return false;
+    const expected=JSON.stringify(state),next=JSON.parse(expected),row=next.months[ym][eid];
+    if(preview)row.extraBudgetDraft={v:1,pool:preview.pool,rate:preview.rate,divisor:preview.divisor,sig:preview.sig};
+    else delete row.extraBudgetDraft;
+    if(row.reviews)delete row.reviews.extraBudgetPayroll;
+    next.log=(next.log||[]).concat({t:new Date().toISOString(),action:preview?'帶入額外預算草稿':'移除額外預算草稿',detail:x?'加班費合計 '+x.ot+' 元；津貼 '+x.allowance+' 元':'',ym,emp:String(e.name||'')}).slice(-3000);
+    await replaceLocalState(next,sec.key,sec.salt,epoch,expected,sec.pendingCloud);
+    savedOK();schedulePush();return true;
+  });
+}
+async function applyExtraBudget(){
+  const z=extraBudgetDialog,p=z?.preview,b=$('extraBudgetApply');
+  if(!p||JSON.stringify(extraBudgetInput())!==JSON.stringify({pool:p.pool,rate:p.rate,divisor:p.divisor})){extraBudgetDropPreview();return;}
+  if(!confirm('帶入 '+z.ym+' 的薪資草稿？加班費會更新為試算合計，不會重複新增或自動確認。'))return;
+  b.disabled=true;
+  try{if(await commitExtraBudgetDraft(z.eid,z.ym,p)){closeExtraBudget();renderSlips();toast('已帶入本月草稿，尚未確認薪資。');}}
+  catch(err){extraBudgetDropPreview();if(!sec.locked)$('extraBudgetOut').textContent=err.message;}
+  finally{b.disabled=false;}
+}
+async function removeExtraBudget(eid){
+  if(!confirm('移除這位員工本月的預算拆分？薪資草稿會恢復原本的加班費，不影響其他項目。'))return;
+  try{if(await commitExtraBudgetDraft(eid,curYM(),null)){renderSlips();toast('已移除本月預算拆分。');}}
+  catch(err){toast(err.message);}
+}
+function invalidateSavedExtraBudgets(){
+  for(const [ym,records] of Object.entries(state.months))for(const [id,r] of Object.entries(records)){
+    if(r.confirmed||!r.extraBudgetDraft||r.extraBudgetDraft.stale)continue;
+    const e=emp(id);if(!e)continue;
+    const {extraBudgetStatus}=computeLive(e,ym,normRec(r));
+    if(!extraBudgetStatus?.active){r.extraBudgetDraft.stale=true;addLog('額外預算草稿失效','出勤或工資依據已變更；須重算',ym,id);}
+  }
+}
+function extraBudgetSlipNote(e,c){
+  const x=c.extraBudgetStatus;
+  if(!x||c.locked)return '';
+  return '<div class="note no-print"><b>額外預算草稿</b>：'+esc(x.active?'加班費合計 '+N(x.ot)+' 元，津貼 '+N(x.allowance)+' 元。':x.error)+' <button class="btn ghost tiny" onclick="removeExtraBudget('+esc(JSON.stringify(e.id))+')">移除拆分</button></div>';
 }
 let extraBudgetDialog=null;
 function closeExtraBudget(){
   const d=$('extraBudgetBox');
   if(d?.open)d.close();
-  extraBudgetDialog=null;
+  extraBudgetDropPreview();extraBudgetDialog=null;
   for(const id of ['extraBudgetAmount','extraBudgetRate','extraBudgetDivisor','extraBudgetOut','extraBudgetTeacher','extraBudgetBasis']){const el=$(id);if(el){if(id==='extraBudgetOut'||id==='extraBudgetTeacher'||id==='extraBudgetBasis')el.textContent='';else el.value='';}}
   const check=$('extraBudgetAck');if(check)check.checked=false;
 }
@@ -3595,19 +3689,22 @@ function runExtraBudget(ev){
   const z=extraBudgetDialog,out=$('extraBudgetOut');
   if(!z||sec.locked||sec.locking||!localDB.ready||persistence.loadBlocked||persistence.external||z.ym!==curYM()){closeExtraBudget();return;}
   const e=emp(z.eid);if(!e){closeExtraBudget();return;}
+  extraBudgetDropPreview();
   const basis=extraBudgetEvidence(e,z.ym);
   if(basis.error){out.textContent=basis.error;return;}
-  const pool=extraBudgetInteger($('extraBudgetAmount').value), rate=Number($('extraBudgetRate').value), divisor=Number($('extraBudgetDivisor').value);
-  if(pool===null||!Number.isFinite(rate)||rate<=0||!Number.isFinite(divisor)||divisor<=0||!$('extraBudgetAck').checked){
+  const input=extraBudgetInput();
+  if(!input){
     out.textContent='請填整數預算、核實時薪和折算時數，並勾選已核對出勤與工資基礎。';return;
   }
+  const {pool,rate,divisor}=input;
   if(rate+1e-9<basis.rate){out.textContent='核實時薪不可低於目前系統參考值 '+D2(basis.rate)+' 元；請向上填到可用精度。';return;}
   const x=splitExtraBudget(pool,Math.max(rate,basis.rate),divisor,basis.factor,basis.committedOT);
   if(!x){out.textContent='金額或時數超出可試算範圍，請核對輸入。';return;}
   out.innerHTML='<strong>'+ (x.short?'預算不足，須另補 '+N(x.short)+' 元':'建議拆分')+'</strong><br>加班費 <b>'+N(x.ot)+' 元</b>　津貼 <b>'+N(x.allowance)+' 元</b><br>'+
     '本次試算加班底線 '+N(x.statutory)+' 元；含津貼的工資基礎約 '+D2(x.rate)+' 元／小時。'+
     (basis.committedOT?' 已保留既有應付加班 '+N(basis.committedOT)+' 元，不是另加一筆。':'')+
-    '<br>僅為試算，不寫入薪資單，也不扣抵已付金額。';
+    '<br>'+ (x.short?'調高預算後才能帶入。':basis.conflict?'若要帶入，須先移除手動加班費覆寫或同名津貼。':'可帶入本月草稿，不會自動確認或扣抵已付金額。');
+  if(!x.short&&!basis.conflict&&extraBudgetCanEdit()){z.preview={v:1,pool,rate,divisor,sig:basis.sig};$('extraBudgetApply').hidden=false;}
 }
 
 function payrollBlockReason(c){const reasons=[];if(c.deferredNeeds?.length)reasons.push('遞延特休原年度工資依據待核對');reasons.push(...(c.leavePayrollBlocks||[]));return reasons.join('；')||'薪資尚有未完成核算項目';}
@@ -3623,7 +3720,7 @@ function renderSlips(){
     const {e,conflict,reason}=member,c=compute(e,ym);if(!conflict){tNet+=c.net;tGross+=c.gross;tDed+=c.totalDed;tEr+=c.pensionEr||0;}if(c.confirmed)nConf++;
     const dis=c.locked?' disabled':'',r=peekRec(e.id,ym),dates=payrollSlipDates(r,ym),who=payrollIdentity(e,c);
     const mark=l=>c.overridden.includes(l)?' <span style="color:var(--gold);font-size:11px">✎</span>':'';
-    const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${e.id}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
+    const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)||(c.extraBudgetStatus?.active&&(EXTRA_BUDGET_OT_LABELS.includes(lb)||lb===EXTRA_BUDGET_ALLOWANCE))?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${e.id}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
     const earn=visibleRows(c,c.earnings).map(x=>{const hd=hourDetail(c,x[0]),holidayDetails=x[0]==='假日/特休照給'?(c.rotatingPaidDates||[]):[];return `<div class="li"><span class="lb">${x[0]}${mark(x[0])}${hd?`<small class="hd">${esc(hd)}</small>`:''}${holidayDetails.length?`<small class="hd">${esc(holidayDetails.map(([date,h])=>date+' '+D2(h)+' 小時').join('；'))}</small>`:''}</span>${inp(x[0],x[1],false)}</div>`;}).join('');
     const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${x[0]}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
     const notes=[];const lt=lateText(c);if(lt)notes.push(lt);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
@@ -3635,6 +3732,7 @@ function renderSlips(){
         ${c.locked?'':`<button class="btn ghost tiny" onclick="openExtraBudget(${esc(JSON.stringify(e.id))})">額外預算拆分</button> <button class="btn ghost tiny" onclick="openOv('${e.id}')">最後確認 / 修改</button>`}
         <button class="btn ${c.confirmed?'ghost':'primary'} tiny" onclick="toggleConfirm('${e.id}')"${!c.confirmed&&c.pendingReviews?' style="opacity:.5" title="尚有待審核項目"':''}>${c.confirmed?'取消確認':(c.pendingReviews?'確認（待審核 '+c.pendingReviews+'）':'確認')}</button></div>
       ${conflict?'<div class="note" role="alert">'+esc(reason)+'</div>':''}
+      ${extraBudgetSlipNote(e,c)}
       ${reviewBlock(e,c)}
       ${restLeaveReviewPanel(e,c,r)}
       <div class="slip-top"><div><div class="co">百宏文教機構</div><div class="ttl">薪　資　明　細　表</div></div>
@@ -3860,7 +3958,7 @@ async function replaceLocalState(next,key,salt,epoch,expected,pending,disable=fa
   }catch(e){if(committed||e.localCommitted){persistence.external=true;e.localCommitted=true;e.message='新版本已寫入安全儲存，但畫面仍保留未存資料。請先匯出畫面資料，再重新載入核對；'+e.message;reportSaveError(e);}throw e;}
   finally{freezeEdits(false);}}
 
-function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Promise.resolve(false);invalidateSavedRestLeaveReviews();persistence.pending++;
+function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Promise.resolve(false);invalidateSavedRestLeaveReviews();invalidateSavedExtraBudgets();persistence.pending++;
   saveChain=dataOp(async epoch=>{await persistSnapshot(JSON.stringify(state),sec.key,sec.salt,epoch);savedOK();schedulePush();return true;})
     .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
@@ -4120,6 +4218,7 @@ function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)|
     for(const r of Object.values(M)){for(const k of ['days','otEvents','annualEvents','lateEvents','items'])if(r[k]!=null&&(!Array.isArray(r[k])||r[k].some(x=>!isRecord(x))))throw new Error('月份明細格式錯誤');
       for(const k of ['att','absChoice','overrides','reviews','snapshot','calendarReview','leavePortalReceipts','otAdvance','bonusSeparateReview','restLeaveReviews'])if(r[k]!=null&&!isRecord(r[k]))throw new Error('月份設定格式錯誤');
       if(r.restLeaveReviews&&Object.entries(r.restLeaveReviews).some(([d,x])=>!/^\d{4}-\d{2}-\d{2}$/.test(d)||!d.startsWith(ym+'-')||normDate(d)!==d||!isRecord(x)||!validRestLeaveAmount(x.amount)||typeof x.note!=='string'||!x.note.trim()||[...x.note].length>400||x.sig!==null&&typeof x.sig!=='string'||!Number.isFinite(Date.parse(x.at))))throw new Error('休息日請假人工核對格式錯誤');
+      if(r.extraBudgetDraft!=null&&!validExtraBudgetDraft(r.extraBudgetDraft))throw new Error('額外預算草稿格式錯誤');
       if(r.schoolPay!=null&&(!isRecord(r.schoolPay)||!validSchoolMode(r.schoolPay,ym)||!Array.isArray(r.schoolPay.fridays)||r.schoolPay.fridays.some(d=>typeof d!=='string')))throw new Error('百宏月度薪資設定格式錯誤，未匯入');}}
 }
 
