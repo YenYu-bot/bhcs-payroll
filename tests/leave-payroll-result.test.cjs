@@ -5,7 +5,7 @@ assert(source.includes('function bootUI()'));
 const date='2026-11-16', year='2026', month='11';
 const els=new Map(),node=()=>({value:'',options:[],appendChild(x){this.options.push(x);},addEventListener(){},style:{}});
 const get=id=>els.get(id)??(els.set(id,node()),els.get(id));
-const ctx=vm.createContext({document:{getElementById:get,createElement:node,addEventListener(){},querySelectorAll:()=>[]},window:{addEventListener(){}},Intl,console,setTimeout,clearTimeout});
+const ctx=vm.createContext({document:{getElementById:get,createElement:node,addEventListener(){},querySelectorAll:()=>[]},window:{addEventListener(){}},Intl,console,Blob,setTimeout,clearTimeout});
 const r=s=>vm.runInContext(s,ctx),read=s=>JSON.parse(r('JSON.stringify('+s+')'));
 r(source.slice(0,source.indexOf('function bootUI()')));
 get('pYear').value=year;get('pMonth').value=month;
@@ -23,7 +23,7 @@ function setup({hourly=false,workday=8}={}){
 }
 dataOp=fn=>Promise.resolve().then(()=>fn(dataEpoch));
 replaceLocalState=async (next,k,s,e,expected)=>{validateState(next);if(JSON.stringify(state)!==expected)throw Error('測試狀態已更新');state=JSON.parse(JSON.stringify(next));nWrites++};
-savedOK=schedulePush=renderActive=toast=save=renderSlips=()=>{};
+savedOK=schedulePush=renderActive=toast=save=()=>{};
 const raw=()=>leaveDeskRaw('calc-fixture-id',ym);
 const calc=()=>computeLive(emp('calc-fixture-id'),ym,raw()||blankRec());
 const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.earnings.find(x=>x[0]==='全勤獎金')?.[1]||0,unpaid:c.deducts.find(x=>x[0]==='事假扣薪')?.[1]||0,sick:c.deducts.find(x=>x[0]==='病假扣薪')?.[1]||0,annual:c.leave.annualH,hours:raw()?.days[0]?.hours??null,pending:c.reviews.filter(x=>x.st==='pending').map(x=>x.key)};};
@@ -76,18 +76,62 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  assert.equal(read('raw().days[0].leaveDeskFull'),false);
  assert.equal(read('calc().leave.sick'),0.5);
  assert.equal(read('amounts().sick'),300);
+ assert.equal(r('attSum(calc()).sick'),'0.5 天（3 小時 15 分鐘）');
+ async function checkSickSlip(expected,days,hours,deduction){
+  approve();
+  assert.equal(r('verifiedLeaveClose(ym,{pending:0,needsProof:0,approved:0,unknown:0},Date.now());setConfirm("calc-fixture-id",true)'),true);
+  assert.deepEqual(read('[raw().snapshot.leave.sickDayUnits,raw().snapshot.leave.sickHours,amounts().sick]'),[days,hours,deduction]);
+  r('var sickDownloads=[];dl=(blob)=>sickDownloads.push(blob);renderSlips();exportWord()');
+  assert.ok(get('slips').innerHTML.includes(expected));
+  const word=r('sickDownloads[0]');
+  assert.ok(word,'confirmed Word output');
+  assert.ok((await word.text()).includes('<b>病假</b>：'+expected));
+  r('delete raw().snapshot.leave.sickHours');
+  const legacy=r('JSON.stringify(raw().snapshot)');
+  r('renderSlips();exportWord()');
+  assert.ok(!get('slips').innerHTML.includes(expected));
+  assert.ok((await r('sickDownloads[1]').text()).includes('<b>病假</b>：'+days+' 天　｜'));
+  assert.equal(r('JSON.stringify(raw().snapshot)'),legacy);
+  r('raw().confirmed=false;raw().snapshot=null');
+ }
+ await checkSickSlip('0.5 天（3 小時 15 分鐘）',0.5,3.25,300);
+
  r('raw().days[0].hours=6.5'); // The entire shift still equals one day.
  assert.equal(read('calc().leave.sick'),1);
+ await checkSickSlip('1 天（6 小時 30 分鐘）',1,6.5,599);
  r('delete raw().days[0].leaveDeskFull;raw().days.push({date:day,status:"work",kind:"work",hours:1,in:"13:30",out:"14:30",punches:2})');
  assert.equal(read('calc().leave.sick'),0.81,'a mixed attendance day is not promoted automatically');
  assert.match(read('calc().leavePayrollBlocks.join(" ")'),/病假時數.*不符/);
  r('raw().days.pop();raw().days[0].hours=3.25');
  assert.equal(read('calc().leave.sick'),0.5);
- r(`Object.assign(emp("calc-fixture-id").sched.d1,{wStart:"13:30",wEnd:"21:30"});state.settings.seasons={winterStart:day,winterEnd:day};raw().days[0].hours=3.75;raw().days.push({...raw().days[0],date:"2026-11-17",wk:"二",hours:3.25});`);
+ r(`Object.assign(emp("calc-fixture-id").sched.d1,{wStart:"13:30",wEnd:"21:30"});state.settings.seasons={winterStart:day,winterEnd:day};raw().days[0].hours=3.75;`);
+ await checkSickSlip('0.5 天（3 小時 45 分鐘）',0.5,3.75,300);
+ r('raw().days.push({...raw().days[0],date:"2026-11-17",wk:"二",hours:3.25})');
  assert.equal(read('calc().leave.sick'),1,'a mixed term and vacation month resolves the divisor per date');
+ assert.equal(r('attSum(calc()).sick'),'1 天（7 小時）');
  assert.match(read('calc().warns.join(" ")'),/3.75 ÷ 7.5.*3.25 ÷ 6.5/);
  r('raw().snapshot=calc();raw().confirmed=true;state.settings.seasons={}');
  assert.equal(read('leaveBefore(emp("calc-fixture-id"),"2026-12").sick'),1,'new locked snapshots preserve the exact sick-day total');
+ r(`setup();const lr=mrec("calc-fixture-id",ym);lr.lateEvents=[
+   {date:"2026-11-18",late:0,early:5},{date:"2026-11-16",late:8,early:4},{date:"2026-11-16",late:2,early:0}];
+   lr.days=[{date:"2026-11-16",status:"work",kind:"work",hours:8},{date:"2026-11-18",status:"work",kind:"work",hours:8}];
+   emp("calc-fixture-id").lateePolicy="deduct";`);
+ approve();
+ r('setReview("calc-fixture-id","attend","ok")');
+ assert.equal(r('setConfirm("calc-fixture-id",true)'),true,JSON.stringify(read("[calc().leavePayrollBlocks,amounts().pending,leaveCloseBlock(ym)]")));
+ const expectedLate=['平日遲到／早退本月合計 19 分鐘（遲到 10 分鐘、早退 9 分鐘）',
+   '逐日：2026-11-16 遲到 10 分鐘、早退 4 分鐘；2026-11-18 早退 5 分鐘'];
+ const freeze=r('JSON.stringify(raw().snapshot)');
+ r('raw().lateEvents=[];sickDownloads=[];renderSlips();exportWord()');
+ const lateWord=await r('sickDownloads[0]').text();
+ for(const line of expectedLate){
+  assert.ok(get('slips').innerHTML.includes(line));
+  assert.ok(lateWord.includes(line));
+ }
+ assert.equal(r('JSON.stringify(raw().snapshot)'),freeze);
+ assert.match(r('lateSlipNotes({late:{totalMin:20}}).join(" ")'),/未拆分 20 分鐘.*逐日明細未記錄/);
+ assert.match(r('lateSlipNotes({late:{detail:[{date:"2026-11-16",m:15}],totalMin:15}}).join(" ")'),/2026-11-16 未拆分 15 分鐘/);
+ assert.deepEqual(read('lateSlipNotes({late:{totalMin:0},restShort:[]})'),[]);
  r('setup()');
  const p=await r("leavePortalApply(claim('personal',{start:'13:30',end:'17:30',minutes:240}),first)");
  assert.equal(p.ok,false); assert.match(p.error,/部分時段/);assert.equal(read('nWrites'),0);
