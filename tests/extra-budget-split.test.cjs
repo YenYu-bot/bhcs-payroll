@@ -15,6 +15,12 @@ assert.deepEqual(t('splitExtraBudget(500,150,240,13/3,0)'),{pool:500,ot:650,allo
 assert.equal(t('splitExtraBudget(2500,150,240,0,0).allowance'),2500);
 assert.equal(t('splitExtraBudget(4000,150,240,13/3,1000).ot'),1000);
 assert.equal(t('splitExtraBudget(500,150,240,13/3,900).short'),400);
+const plus=t('splitExtraBudgetWithPremium(5500,143.75,240,26/3,1246,55)');
+assert.deepEqual([plus.ot,plus.allowance,plus.statutory,plus.premium],[1450,4050,1393,55]);
+assert.match(t('splitExtraBudgetWithPremium(5500,143.75,240,0,0,55).error'),/沒有核實/);
+assert.match(t('splitExtraBudgetWithPremium(5500,143.75,240,26/3,1246,4106).error'),/最多可填/);
+assert.equal(t('splitExtraBudgetWithPremium(1000,143.75,240,26/3,1246,55).short'),246);
+assert.equal(t('splitExtraBudgetWithPremium(5500,143.75,240,26/3,1246,-1)'),null);
 for(const pool of [0,500,650,651,1000,1500,4000,20000]){
  for(const factor of [0,1.5,13/3,26/3,30]){
   for(const committed of [0,400,1400]){
@@ -78,6 +84,15 @@ console.log('PASS budget allocation, rounding, shortage, contract floor, grouped
  assert.equal(c.reviews.find(x=>x.key==='extraBudgetPayroll').ack,true,'not bulk-approved');
  await run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)");
  assert.equal(t('compute(e,ym).gross'),c.gross);
+ assert.equal(t("mrec('m',ym).extraBudgetDraft.premium??0"),0);
+ get('extraBudgetPremium').value='2606';run('runExtraBudget({preventDefault(){}})');
+ assert.equal(get('extraBudgetApply').hidden,true);
+ assert.match(get('extraBudgetOut').textContent,/最多可填/);
+ get('extraBudgetPremium').value='55';run('runExtraBudget({preventDefault(){}})');
+ await run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)");
+ assert.equal(t("mrec('m',ym).extraBudgetDraft.premium"),55);
+ assert.equal(t('compute(e,ym).gross'),c.gross);
+ assert.deepEqual(t('compute(e,ym).extraBudgetStatus'),{active:true,ot:1450,allowance:2550});
  run("mrec('m',ym).otEvents[0].hours=2;invalidateSavedExtraBudgets()");
  assert.equal(t('compute(e,ym).settlementBlocked'),true);
  assert.equal(t('compute(e,ym).extraBudgetStatus.active'),false);
