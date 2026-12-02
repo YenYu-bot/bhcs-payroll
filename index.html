@@ -2691,7 +2691,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
     hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
-    leave:{sick:D2(sickD),sickDayUnits:sickD,men:D2(menD),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
+    leave:{sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
     late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback},
     pensionEr,pr,overridden:ovList,confirmed:!!r.confirmed,locked:false,
     leaveCur:LS.cur?{label:LS.cur.label,start:LS.cur.start,end:LS.cur.end,days:LS.cur.days,carryIn:LS.cur.carryIn,negIn:D2(LS.cur.negIn||0),used:D2(LS.cur.used)}:null};}
@@ -3544,10 +3544,39 @@ function payLabel(){return {wm:$('pYear').value+' 年 '+(+$('pMonth').value)+' �
 function payrollSlipDates(r,ym){return r?.confirmed&&r.snapshot?{planned:payrollISODate(r.snapshot.payrollPlannedDate),actual:payrollActualDate(r),legacy:!Object.prototype.hasOwnProperty.call(r.snapshot,'payrollPlannedDate')}:{planned:payrollPlannedDate(ym),actual:'',legacy:false};}
 function payrollDatesLabel(d){return '預定發薪日 '+(d.planned||(d.legacy?'未記錄（舊快照）':'未記錄'))+'　實際發薪日 '+(d.actual||'未記錄');}
 function payrollIdentity(e,c){const p=c.confirmed&&c.payrollIdentity;return {name:typeof p?.name==='string'?p.name:e.name,role:typeof p?.role==='string'?p.role:e.role||''};}
-function lateText(c){if(!c.late.count)return '';const L=c.late;const days=L.detail.map(d=>`${(d.date||'').slice(5)} ${d.m}分`).join('　');
-  if(L.paidByPunch)return '遲到/早退：'+days+'（依打卡實際工時計薪，未計薪時間不另扣）';
-  const consq=L.over?'　→　逾寬限'+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:''):`（本月累計 ${L.totalMin} 分，未逾 ${L.grace} 分寬限）`;
-  return '遲到/早退：'+days+consq;}
+// 顯示薪資計算已採用的逐日紀錄；已確認月份只讀快照，不依現行班表重抓。
+function lateSlipGroup(label,rows,frozenTotal){
+  const byDate=new Map(),min=v=>Number.isFinite(v)&&v>0?v:0;
+  for(const x of rows){
+    const date=payrollISODate(x?.date)?x.date:'日期未記錄';
+    const late=min(x?.late),early=min(x?.early),unknown=(x?.late==null||x?.early==null)?Math.max(0,min(x?.m)-late-early):0;
+    if(!late&&!early&&!unknown)continue;
+    const d=byDate.get(date)||{late:0,early:0,unknown:0};
+    d.late+=late;d.early+=early;d.unknown+=unknown;byDate.set(date,d);
+  }
+  const days=[...byDate].sort(([a],[b])=>a.localeCompare(b)),sum={late:0,early:0,unknown:0};
+  for(const [,d] of days)for(const k of Object.keys(sum))sum[k]+=d[k];
+  sum.unknown+=Math.max(0,min(frozenTotal)-sum.late-sum.early-sum.unknown);
+  const total=sum.late+sum.early+sum.unknown;
+  if(!total)return [];
+  const duration=m=>ldDurationText(m/60);
+  const parts=(d,zeros=false)=>[...(zeros||d.late?['遲到 '+duration(d.late)]:[]),...(zeros||d.early?['早退 '+duration(d.early)]:[]),...(d.unknown?['未拆分 '+duration(d.unknown)]:[])].join('、');
+  return [label+'本月合計 '+duration(total)+'（'+parts(sum,!sum.unknown)+'）',
+    days.length?'逐日：'+days.map(([date,d])=>date+' '+parts(d)).join('；'):'逐日明細未記錄（舊薪資單）'];
+}
+function lateSlipNotes(c){
+  const L=c.late||{},rest=Array.isArray(c.restShort)?c.restShort:[];
+  const restDates=new Set(rest.map(d=>d.date));
+  const ordinary=Array.isArray(L.detail)?L.detail:[];
+  const restDuplicate=ordinary.filter(x=>restDates.has(x.date)).reduce((s,x)=>s+(Number(x.m)||0),0);
+  const notes=lateSlipGroup('平日遲到／早退',ordinary.filter(x=>!restDates.has(x.date)),(Number(L.totalMin)||0)-restDuplicate);
+  if(notes.length){
+    if(L.paidByPunch)notes.push('依打卡實際工時計薪，未計薪時間不另扣。');
+    else if(L.over)notes.push('逾寬限'+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
+    else if(Number.isFinite(L.grace))notes.push(`未逾 ${L.grace} 分鐘寬限。`);
+  }
+  return notes.concat(lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
+}
 function leaveText(c){const l=c.leave,p=[];if(c.typhoon&&c.typhoon.days)p.push('颱風假 '+c.typhoon.days+' 天');if(c.typhoon&&c.typhoon.workH)p.push('天災停班日出勤 '+c.typhoon.workH+'h');
   if(l.paid)p.push('婚喪公假 '+l.paid+' 日');
   if(l.sickFullDays)p.push('病假逾年度半薪額度'+(Number.isFinite(l.sickCap)?' '+D2(l.sickCap)+' 日（'+D2(l.sickCap*HPD)+' 小時）':'（依當時核定額度）')+'：'+l.sickFullDays+' 日不給薪');return p.join(' / ');}
@@ -3570,7 +3599,7 @@ function attSum(c){const a=c.absence||{},l=c.leave||{},t=c.attend||{},L=c.late||
   const annualH=D2((l.annualH||0)+(+a.offsetH||0)),annualUsed=D2(annualH/HPD);
   return {att:t.hasDays?`應出勤 ${t.sched} 天／實際 ${t.worked} 天`:'—',abs:abs.join('、')||'無',
     personal:fmtH(((l.personal||0)+(l.family||0))*HPD)+(l.family?`<br><small>含家庭照顧 ${D2(l.family)} 天</small>`:''),
-    sick:fmtH((l.sick||0)*HPD)+(l.men?`<br><small>另生理假 ${D2(l.men)} 天</small>`:''),annual:fmtH(annualH),annualUsed,left:c.annualLeft};}
+    sick:(Number.isFinite(l.sickHours)&&l.sickHours>0?`${D2(l.sickDayUnits??l.sick??0)} 天（${ldDurationText(l.sickHours)}）`:`${D2(l.sick||0)} 天`)+(l.men?`<br><small>另生理假 ${D2(l.men)} 天</small>`:''),annual:fmtH(annualH),annualUsed,left:c.annualLeft};}
 function attPlain(c){const s=attSum(c);const strip=x=>String(x).replace(/<br><small>/g,'，').replace(/<\/small>/g,'');
   const t=hoursTotal(c);
   return [['出勤',s.att],...(t?[['計時工時',`${t.work} 時（照給 ${t.paid} 時、加班 ${t.ot} 時）`]]:[]),['缺勤狀況',s.abs],['事假',strip(s.personal)],['病假',strip(s.sick)],['特休（本月）',s.annual],['特休剩餘',s.left+' 天']];}
@@ -3777,7 +3806,7 @@ function renderSlips(){
     const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)||(c.extraBudgetStatus?.active&&(EXTRA_BUDGET_OT_LABELS.includes(lb)||lb===EXTRA_BUDGET_ALLOWANCE))?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${e.id}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
     const earn=visibleRows(c,c.earnings).map(x=>{const hd=hourDetail(c,x[0]),holidayDetails=x[0]==='假日/特休照給'?(c.rotatingPaidDates||[]):[];return `<div class="li"><span class="lb">${x[0]}${mark(x[0])}${hd?`<small class="hd">${esc(hd)}</small>`:''}${holidayDetails.length?`<small class="hd">${esc(holidayDetails.map(([date,h])=>date+' '+D2(h)+' 小時').join('；'))}</small>`:''}</span>${inp(x[0],x[1],false)}</div>`;}).join('');
     const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${x[0]}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
-    const notes=[];const lt=lateText(c);if(lt)notes.push(lt);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
+    const notes=lateSlipNotes(c);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
     const cbadge=c.confirmed?'<span class="cbadge yes">✓ 已確認核算</span>':'<span class="cbadge no">草稿：尚未確認</span>';
     return `<div class="slip${c.confirmed?' done':''}${c.settlementBlocked||conflict?' settlement-blocked':''}" data-block-reason="${esc(conflict?reason:payrollBlockReason(c))}">
       <div class="payroll-draft-print">內部草稿・不可付款或作正式薪資單</div>
@@ -4635,7 +4664,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
       const hd=er[i]?hourDetail(c,er[i][0]):'';
       body+=`<tr><td>${eL}${hd?`<br><span class="hd">${esc(hd)}</span>`:''}</td><td class="r">${eV}</td><td class="dl">${dL}</td><td class="r red">${dV}</td></tr>`;}
     const meta=[otText(c)&&'加班 '+otText(c),leaveText(c),'時薪 '+N(c.hr)+(c.payType==='hourly'?'':' / 本月日薪 '+N(c.payDayWage??c.dw)),c.pensionEr&&'雇主提繳勞退 '+N(c.pensionEr)].filter(Boolean).join('　·　');
-    const notes=[lateText(c),c.perfectNote&&'全勤：'+c.perfectNote,c.otNote&&'加班費：'+c.otNote,...c.payNotes.map(x=>'特休未休工資：'+x),...(c.negNotes||[]).map(x=>'特休透支：'+x),...(c.warns||[]).map(w=>'⚠ '+w)].filter(Boolean);
+    const notes=[...lateSlipNotes(c),c.perfectNote&&'全勤：'+c.perfectNote,c.otNote&&'加班費：'+c.otNote,...c.payNotes.map(x=>'特休未休工資：'+x),...(c.negNotes||[]).map(x=>'特休透支：'+x),...(c.warns||[]).map(w=>'⚠ '+w)].filter(Boolean);
     return `<div class="slip"${idx<roster.length-1?' style="page-break-after:always"':''}>
       <table class="hdr"><tr><td><div class="co">百宏文教機構</div><div class="tt">薪　資　明　細　表</div></td>
         <td class="r"><div class="nm">${esc(who.name)}</div><div class="pd">${wm}薪資　${esc(who.role)}<br>${esc(payrollDatesLabel(d))}</div></td></tr></table>

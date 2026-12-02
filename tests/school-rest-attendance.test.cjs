@@ -41,6 +41,8 @@ const first=getRest();let c=result(first.e,first.r);
 `);
 assert.deepEqual(read('vals(c)'),[40000,2,1000,4000,0,0,0,0]);
 assert.deepEqual(read('c.restShort.map(x=>[x.date,x.late,x.early,x.status])'),[['2026-08-01',60,0,'pending']]);
+assert.deepEqual(read('lateSlipNotes(c)'),['休息日加班出勤差額（另列，不併入平日）本月合計 1 小時（遲到 1 小時、早退 0 分鐘）','逐日：2026-08-01 遲到 1 小時']);
+
 assert.equal(read('c.settlementBlocked'),true);
 assert.equal(read('setConfirm(first.e.id,true)'),false);
 assert.match(read('reviewBlock(first.e,c)'),/核實個人未出勤/);
