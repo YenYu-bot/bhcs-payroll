@@ -1462,6 +1462,8 @@ function dayAgg(e,r,onLeave){
     else if(st==='pending'){A.pendingH+=h;A.pending++;}else if(st==='absent'){A.absentH+=h;A.absent++;}});
   Object.entries(effectiveAbsChoices(e,r)).forEach(([dt,x])=>{if(x&&LEAVE_ST.includes(x.type)){const h=absChoiceHours(r,x);if(h>0){A.leaveH[x.type]+=h;onLeave?.(x.type,h,dt);if(x.type==='annual')A.annualItems.push({date:dt,hours:h,source:'absence',full:annualIsFull(e,dt,h)});}}});
   A.sched=sd.size;A.worked=wd.size;return A;}
+function leaveDayHasWork(r,date){return (r.days||[]).some(d=>normDate(d.date)===date&&
+  (d.in||d.out||+d.punches>0||+d.wh>0||['work','missing'].includes(d.status||'work')&&+d.hours>0));}
 function monthLeave(e,r,ym){
   const byDate=new Map(),sickShiftLines=[],sickShiftIssues=[],dated=!!ym&&!isHourly(e);
   const A=dayAgg(e,r,dated?(type,h,date,row)=>{
@@ -1470,12 +1472,22 @@ function monthLeave(e,r,ym){
     if(!d||!d.startsWith(ym+'-')){if(type==='sick'&&date)sickShiftIssues.push('病假日期不在目前計薪月份');return;}
     const list=byDate.get(d)||[];list.push({type,h,row});byDate.set(d,list);
   }:undefined),a=r.att,k=x=>(+a[x]||0)+A.leaveH[x];
-  let ordinarySickDays=k('sick')/HPD;
+  let ordinarySickDays=k('sick')/HPD,personalDays=k('personal')/HPD;
+  const fullPersonalDates=[];
   if(dated){
-    const dates=[...byDate].filter(([,list])=>list.some(x=>x.type==='sick'));
+    const dates=[...byDate].filter(([,list])=>list.some(x=>x.type==='sick'||x.type==='personal'));
     const holidays=dates.length?employeeHolidaySet(e):null,typhoon=dates.length?typhoonSet():null;
     for(const [date,list] of dates){
-      const sick=list.filter(x=>x.type==='sick');
+      if(list.length!==1||list[0].type!=='personal')continue;
+      const {h,row}=list[0],shift=scheduledPaidHours(e,wkOf(date),date);
+      // Only promote a dated absence covering the entire verified ordinary shift. Aggregates, partial shifts and rest days remain unchanged.
+      if(!Number.isFinite(shift)||shift<=0||Math.abs(h-shift)>1e-9||holidays.has(date)||typhoon.has(date)
+          ||schedFor(e,wkOf(date),date).type!=='work'||(row?.kind&&row.kind!=='work'))continue;
+      if(leaveDayHasWork(r,date))continue;
+      personalDays+=1-h/HPD;fullPersonalDates.push({date,h});
+    }
+    for(const [date,list] of dates){
+      const sick=list.filter(x=>x.type==='sick');if(!sick.length)continue;
       const h=sick.reduce((n,x)=>n+x.h,0),{row}=sick[0],shift=scheduledPaidHours(e,wkOf(date),date);
       const full=!!(row?.leaveDesk===true&&row.leaveDeskFull===true);
       const worked=(r.days||[]).some(d=>normDate(d.date)===date&&(
@@ -1489,7 +1501,7 @@ function monthLeave(e,r,ym){
       ordinarySickDays+=days-h/HPD;sickShiftLines.push({date,h,shift,days});
     }
   }
-  return {sick:k('sick')+k('protectedSick'),ordinarySick:k('sick'),ordinarySickDays,sickShiftLines,sickShiftIssues,protectedSick:k('protectedSick'),menstrual:k('menstrual'),personal:k('personal'),carePersonal:k('carePersonal'),family:k('family'),paidLeave:k('paidLeave'),A};
+  return {sick:k('sick')+k('protectedSick'),ordinarySick:k('sick'),ordinarySickDays,sickShiftLines,sickShiftIssues,protectedSick:k('protectedSick'),menstrual:k('menstrual'),personal:k('personal'),personalDays,fullPersonalDates,carePersonal:k('carePersonal'),family:k('family'),paidLeave:k('paidLeave'),A};
 }
 
 /* 2027 員工行事曆：只支援已核對的勞基法固定國定日；特殊假日、跨年與不規則班表仍擋。 */
@@ -1919,17 +1931,25 @@ function menstrualAllocation(e,ym,current){
   const add=(date,h,k,source)=>{if(!(h>0))return;const t=pd(date);if(t==null||ymOf(t)!==k){issues.push(k+' 生理假缺有效日期或日期與月份不符（'+source+'），請補齊原始請假日期。');return;}const d=fd(t),g=groups.get(d)||{date:d,ym:k,hours:0,sources:[]};g.hours+=h;g.sources.push(source);groups.set(d,g);};
   for(const k of [...months].sort()){const raw=k===ym?current:peekRec(e.id,k);if(!raw)continue;const r=ordinaryOutsideUnresolvedRest(e,k,raw);
     if(+r.att.menstrual>0)issues.push(k+' 有僅填時數的生理假，無法判斷年度前3日；請依原始紀錄改填具日期的出勤明細，不得猜測。');
-    for(const d of r.days||[])if(d.status==='menstrual'){const temp={...r,days:[d],absChoice:{}};add(d.date,dayAgg(e,temp).leaveH.menstrual,k,'出勤明細');}
+    for(const d of r.days||[])if(d.status==='menstrual'){
+      if(k===ym&&!isHourly(e)&&leaveDayHasWork(r,normDate(d.date)))issues.push(d.date+' 生理假與當日打卡重疊，須先核對。');
+      const temp={...r,days:[d],absChoice:{}};add(d.date,dayAgg(e,temp).leaveH.menstrual,k,'出勤明細');
+    }
     for(const [date,x] of Object.entries(effectiveAbsChoices(e,r)))if(x&&x.type==='menstrual')add(date,absChoiceHours(r,x),k,'缺勤處理');
   }
-  let n=0,ownH=0,exH=0,priorExH=0;const perMonth={};
+  let n=0,ownH=0,exH=0,priorExH=0,ownDays=0,exDays=0,priorExDays=0;const perMonth={};
   for(const g of [...groups.values()].sort((a,b)=>a.date.localeCompare(b.date))){n++;perMonth[g.ym]=(perMonth[g.ym]||0)+1;
     const span=annualShiftHours(e,g.date);if(span==null||Math.abs(g.hours-span)>1e-9)issues.push(g.date+' 生理假班表不明、非整個正常班別或時數超過班別，日數認定尚待核對，不自動推定為整日。');
     if(g.sources.length>1)issues.push(g.date+' 生理假有多筆來源，請整理為單一、經核對的當日請假紀錄，避免重複計薪。');
-    if(g.ym===ym){if(n<=3)ownH+=g.hours;else exH+=g.hours;}else if(n>3)priorExH+=g.hours;
+    if(g.ym===ym){if(n<=3){ownH+=g.hours;ownDays++;}else{exH+=g.hours;exDays++;}}
+    else if(n>3){
+      priorExH+=g.hours;
+      const previous=peekRec(e.id,g.ym);
+      priorExDays+=previous?.confirmed&&previous.snapshot?.leave?.menDayUnits==null?g.hours/HPD:1;
+    }
   }
   for(const [k,v] of Object.entries(perMonth))if(v>1)issues.push(k+' 生理假超過1個請假日期，超出法定每月1日範圍，請先核對假別。');
-  return {ownH,exH,priorExH,issues:[...new Set(issues)],dates:[...groups.values()]};
+  return {ownH,exH,priorExH,ownDays,exDays,priorExDays,issues:[...new Set(issues)],dates:[...groups.values()]};
 }
 
 /* ===== 百宏全時學科班：按員工、按薪資月明確啟用；不自動改既有薪資。 ===== */
@@ -2375,19 +2395,27 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const ordinarySickD=ML.ordinarySickDays,carePersonalD=H(ML.carePersonal);
   if(ML.sickShiftLines.length)warns.push('普通病假按當日淨排班折算：'+ML.sickShiftLines.map(x=>x.date+' '+D2(x.h)+' ÷ '+D2(x.shift)+' 小時＝'+D2(x.days)+' 日').join('；')+'。全勤減發與病假半薪分開。');
   if(!hrly&&+ordinary.att.sick>0)warns.push('本月有未分日的手動病假時數，暫沿用原 8 小時換算；要依當日班表計算，請改為逐日登記。');
-  const sickD=ordinarySickD+H(ML.protectedSick),menD=H(ML.menstrual),famD=H(ML.family),paidD=H(ML.paidLeave);
+  const sickD=ordinarySickD+H(ML.protectedSick),famD=H(ML.family),paidD=H(ML.paidLeave);
   const annualDates=new Map();(school?.special?r:ordinary).annualEvents.map(x=>({...x,source:'manual'})).concat(A.annualItems).forEach(x=>{const t=pd(x.date);if(t==null)return;const a=annualDates.get(t)||{hours:0,sources:new Set(),records:[]};a.hours+=+x.hours||0;a.sources.add(x.source);a.records.push([x.source,+x.hours||0]);annualDates.set(t,a);});
   for(const [t,a] of annualDates){const shift=annualShiftHours(e,fd(t));if((shift!=null&&a.hours>shift+1e-9)||a.sources.size>1){const detail=fd(t)+' 特休同日合計 '+D2(a.hours)+' 小時，'+(a.sources.size>1?'有不同入口紀錄，':'')+'請核對是否重複或超過正常班別；系統保留原始紀錄，不自動去重。';warns.push(detail);decide('annualSources:'+fd(t),'核對同日特休來源',detail+' 確認各筆皆為不同請假時段後，逐項確認無誤；若有重複請先更正原紀錄。',0,JSON.stringify({date:fd(t),shift,records:a.records,hire:e.hire,leave:e.leave,system:e.leaveSystem}),true);}}
   const annualH=ordinary.annualEvents.reduce((s,x)=>s+(+x.hours||0),0)+A.leaveH.annual;  // 計時人員照給時另扣除改計事假的時數（見下）
   // 不滿一天的特休超過餘額：不足部分改以事假計（審核）
   let annualShortH=D2((LS.partialShort[ym]||0)*HPD);
   if(annualShortH>0&&decide('annualShort','特休不足（非整天不可預支）改以事假計',`不滿一天的特休超過剩餘 ${annualShortH} 小時，改以事假計；不採用則該時數不扣薪（視為公司給假，不另扣特休）`,0,'s'+annualShortH)==='no')annualShortH=0;
-  const perD=H(ML.personal)+annualShortH/HPD;
+  const perD=ML.personalDays+annualShortH/HPD;
   const prior=leaveBefore(e,ym),ratio=hrly?Math.min(1,Math.max(0,+e.ptRatio||1)):1,sickCap=30*ratio,menCap=3;
   const menstrual=menstrualAllocation(e,ym,r);
-  const menOwn=menstrual.issues.length?Math.min(menD,Math.max(0,menCap-prior.men)):menstrual.ownH/HPD,menEx=menD-menOwn;          // 生理假：每年 3 日不併入病假
-  const sickPrior=prior.sick+(menstrual.issues.length?Math.max(0,prior.men-menCap):menstrual.priorExH/HPD),sickAll=sickD+menEx;
-  const sickHalf=Math.min(sickAll,Math.max(0,sickCap-sickPrior)),sickFull=sickAll-sickHalf; // 病假：年內 30 日（部分工時按比例）半薪
+  const {ownDays,exDays,priorExDays,...menstrualReviewBasis}=menstrual;
+  const fullMonthlyMen=!hrly&&!menstrual.issues.length;
+  const menD=fullMonthlyMen?ownDays+exDays:H(ML.menstrual);
+  const menOwn=menstrual.issues.length?Math.min(menD,Math.max(0,menCap-prior.men)):fullMonthlyMen?ownDays:menstrual.ownH/HPD;
+  const menEx=menD-menOwn; // 生理假每年超過3日併入病假日數，生理假本身仍半薪。
+  const sickPrior=prior.sick+(menstrual.issues.length?Math.max(0,prior.men-menCap):fullMonthlyMen?priorExDays:menstrual.priorExH/HPD);
+  // Same-month leave is not used to retroactively move earlier sick leave into the unpaid band.
+  const sickAll=sickD+menEx,sickForPay=fullMonthlyMen?sickD:sickAll;
+  const sickHalf=Math.min(sickForPay,Math.max(0,sickCap-sickPrior)),sickFull=sickForPay-sickHalf;
+  if(ML.fullPersonalDates.length)warns.push('整日事假按日薪：'+ML.fullPersonalDates.map(x=>x.date+'（'+ldDurationText(x.h)+'）').join('、')+'，每班按 1 天核算。');
+  if(fullMonthlyMen&&menD)warns.push('整日生理假按日薪的一半扣發，保留實際請假時數。');
   let sickDeduct=0,menDeduct=0,personalDeduct=0,absentDeduct=0,hourPay=0,paidHolPay=0,halfPay=0;
   absentDeduct=hrly?0:Math.round(hr*A.absentH);
   const absentOK=!A.absent||decide('absent','曠職扣薪並取消全勤',`曠職 ${A.absent} 天 ${D2(A.absentH)} 小時`,absentDeduct,JSON.stringify({v:2,absent:A.absent,h:A.absentH,hr,att:r.att,days:r.days,perfectReview:rv.perfect&&rv.perfect.d==='no'?rv.perfect.v:null,perfectOverride:r.overrides&&r.overrides['全勤獎金']}))!=='no';
@@ -2441,11 +2469,11 @@ function computeLive(e,ym,r,budgetEvidence=null){
     if(decide('holPay','其他假日／公司休假照給工資',`可調整的非固定排班國定假日／公司休假 ${D2(optionalHolH)}h × 時薪 ${N(hr)}；原約定排班國定假日不在此扣除`,optionalHol)==='no')paidHolPay-=optionalHol;
     halfPay=Math.round(0.5*dw*(sickHalf+menOwn));
     const nh=Math.round(0.5*dw*sickFull);
-    if(decide('sickUnpaid','病假逾年度上限改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾上限 ${D2(sickFull)} 日不發半薪`,nh,nh?JSON.stringify({v:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual,days:r.days,att:r.att,absChoice:r.absChoice}):null)==='no')halfPay+=nh;
+    if(decide('sickUnpaid','病假逾年度上限改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾上限 ${D2(sickFull)} 日不發半薪`,nh,nh?JSON.stringify({v:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual:menstrualReviewBasis,days:r.days,att:r.att,absChoice:r.absChoice}):null)==='no')halfPay+=nh;
   }else{
-    sickDeduct=Math.round(dw*(0.5*sickHalf+sickFull));menDeduct=Math.round(dw*0.5*menOwn);
+    sickDeduct=Math.round(dw*(0.5*sickHalf+sickFull));menDeduct=Math.round(dw*0.5*(fullMonthlyMen?menD:menOwn));
     const nh=Math.round(dw*0.5*sickFull);
-    if(decide('sickUnpaid','病假逾年度 30 日改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾 30 日部分 ${D2(sickFull)} 日全額扣薪`,nh,nh?JSON.stringify({v:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual,days:r.days,att:r.att,absChoice:r.absChoice}):null)==='no')sickDeduct-=nh;
+    if(decide('sickUnpaid','病假逾年度 30 日改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾 30 日部分 ${D2(sickFull)} 日全額扣薪`,nh,nh?JSON.stringify({v:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual:menstrualReviewBasis,days:r.days,att:r.att,absChoice:r.absChoice}):null)==='no')sickDeduct-=nh;
     personalDeduct=Math.round(dw*(perD+famD+carePersonalD));absentDeduct=Math.round(hr*A.absentH);}
   const absentReview=reviews.find(x=>x.key==='absent');if(absentReview)absentReview.amt=absentDeduct;
   if(!absentOK)absentDeduct=0;
@@ -2755,7 +2783,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
     hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
-    leave:{sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
+    leave:{sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
     late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback},
     pensionEr,pr,overridden:ovList,confirmed:!!r.confirmed,locked:false,
     leaveCur:LS.cur?{label:LS.cur.label,start:LS.cur.start,end:LS.cur.end,days:LS.cur.days,carryIn:LS.cur.carryIn,negIn:D2(LS.cur.negIn||0),used:D2(LS.cur.used)}:null};}
@@ -3688,8 +3716,10 @@ function attSum(c){const a=c.absence||{},l=c.leave||{},t=c.attend||{},L=c.late||
   if(L.totalMin)abs.push(`遲到早退 ${L.totalMin} 分`+(a.offsetH?`（特休抵扣 ${a.offsetH} 時）`:''));
   const annualH=D2((l.annualH||0)+(+a.offsetH||0)),annualUsed=D2(annualH/HPD);
   return {att:t.hasDays?`應出勤 ${t.sched} 天／實際 ${t.worked} 天`:'—',abs:abs.join('、')||'無',
-    personal:fmtH(((l.personal||0)+(l.family||0))*HPD)+(l.family?`<br><small>含家庭照顧 ${D2(l.family)} 天</small>`:''),
-    sick:(Number.isFinite(l.sickHours)&&l.sickHours>0?`${D2(l.sickDayUnits??l.sick??0)} 天（${ldDurationText(l.sickHours)}）`:`${D2(l.sick||0)} 天`)+(l.men?`<br><small>另生理假 ${D2(l.men)} 天</small>`:''),annual:fmtH(annualH),annualUsed,left:c.annualLeft};}
+    personal:(Number.isFinite(l.personalHours)&&Number.isFinite(l.familyHours)&&l.personalHours+l.familyHours>0
+      ?D2((l.personal||0)+(l.family||0))+' 天（'+ldDurationText(l.personalHours+l.familyHours)+'）'
+      :fmtH(((l.personal||0)+(l.family||0))*HPD))+(l.family?`<br><small>含家庭照顧 ${D2(l.family)} 天</small>`:''),
+    sick:(Number.isFinite(l.sickHours)&&l.sickHours>0?`${D2(l.sickDayUnits??l.sick??0)} 天（${ldDurationText(l.sickHours)}）`:`${D2(l.sick||0)} 天`)+(l.men?`<br><small>另生理假 ${D2(l.men)} 天${l.menHours>0?'（'+ldDurationText(l.menHours)+'）':''}</small>`:''),annual:fmtH(annualH),annualUsed,left:c.annualLeft};}
 function attPlain(c){const s=attSum(c);const strip=x=>String(x).replace(/<br><small>/g,'，').replace(/<\/small>/g,'');
   const t=hoursTotal(c);
   return [['出勤',s.att],...(t?[['計時工時',`${t.work} 時（照給 ${t.paid} 時、加班 ${t.ot} 時）`]]:[]),['缺勤狀況',s.abs],['事假',strip(s.personal)],['病假',strip(s.sick)],['特休（本月）',s.annual],['特休剩餘',s.left+' 天']];}
