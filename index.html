@@ -4537,7 +4537,7 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
 function maskData(on){if(on)clearAttendanceJournalRoster();document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
-function showLock(message=''){closeExtraBudget();closeLeavePortal();$('wbPayDiffBody')?.replaceChildren();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
+function showLock(message=''){closeExtraBudget();closeLeavePortal();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
 function hideLock(){sec.locked=false;maskData(false);$('lockOverlay').classList.remove('on');$('lockPass').value='';}

@@ -53,7 +53,15 @@ function report(source,ym,currentRows){
 }
 const money=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n);
 const signed=n=>(n>0?'+':'')+money(n)+' 元';
+const lockWatch=new WeakSet();
 function mount(parent,result,go){
+  if(!lockWatch.has(parent)){
+    const body=parent.ownerDocument.body;
+    const Observer=parent.ownerDocument.defaultView.MutationObserver;
+    new Observer(()=>{if(body.classList.contains('data-locked'))parent.replaceChildren();})
+      .observe(body,{attributes:true,attributeFilter:['class']});
+    lockWatch.add(parent);
+  }
   const filter=parent.querySelector('select')?.value??'changed';
   const opened=new Set([...parent.querySelectorAll('details[open][data-person]')].map(d=>d.dataset.person));
   parent.replaceChildren();
