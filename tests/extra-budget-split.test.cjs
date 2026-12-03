@@ -49,6 +49,11 @@ get('extraBudgetAmount').value='4000';get('extraBudgetRate').value='150';get('ex
 run('runExtraBudget({preventDefault(){}})');
 assert.match(get('extraBudgetOut').innerHTML,/加班費 <b>1,395 元/);
 assert.match(get('extraBudgetOut').innerHTML,/津貼 <b>2,605 元/);
+for(const bad of ['300','9999','120']){
+ get('extraBudgetDivisor').value=bad;run('runExtraBudget({preventDefault(){}})');
+ assert.equal(get('extraBudgetApply').hidden,true);assert.match(get('extraBudgetOut').textContent,/不能手填分母/);
+}
+get('extraBudgetDivisor').value='240';
 get('extraBudgetAmount').value='1000';run('runExtraBudget({preventDefault(){}})');
 assert.match(get('extraBudgetOut').innerHTML,/預算不足，須另補 300 元/);
 assert.equal(t('JSON.stringify(state)'),before,'all preview operations are read-only');
@@ -77,6 +82,10 @@ console.log('PASS budget allocation, rounding, shortage, contract floor, grouped
  await run("commitExtraBudgetDraft('m',ym,extraBudgetDialog.preview)");
  let c=t('compute(e,ym)');
  assert.deepEqual(c.extraBudgetStatus,{active:true,ot:1395,allowance:2605});
+ await assert.rejects(run("commitExtraBudgetDraft('m',ym,{...extraBudgetDialog.preview,divisor:9999})"),/已變更/);
+ run("mrec('m',ym).extraBudgetDraft.divisor=9999");
+ assert.equal(t('compute(e,ym).settlementBlocked'),true);
+ run("mrec('m',ym).extraBudgetDraft.divisor=240");
  assert.equal(c.gross,unmodified-1300+4000);
  assert.deepEqual(c.earnings.filter(([l])=>['加班費','額外預算津貼'].includes(l)),[['加班費',1395],['額外預算津貼',2605]]);
  assert.equal(c.confirmed,false);
@@ -108,5 +117,25 @@ console.log('PASS budget allocation, rounding, shortage, contract floor, grouped
  run("delete mrec('m',ym).overrides['加班費'];mrec('m',ym).confirmed=true;mrec('m',ym).snapshot={net:12345}");
  await assert.rejects(run("commitExtraBudgetDraft('m',ym,null)"),/尚未確認/);
  assert.equal(t('compute(e,ym).net'),12345);
- console.log('PASS draft application, correct total, no double pay, individual approval, invalidation, removal, locked history');
+ run(`
+ const hourlyFixture={...e,id:'h',name:'合成計時',payType:'hourly',rate:210,perfect:0,base:0};
+ state.employees.push(hourlyFixture);
+ const hourlyRec=mrec('h',ym);
+ hourlyRec.days=[{date:'2026-11-02',wk:'一',kind:'work',status:'work',hours:4},{date:'2026-11-03',wk:'二',kind:'work',status:'work',hours:4}];
+ hourlyRec.otEvents=[{date:'2026-11-07',type:'rest',hours:2}];
+ `);
+ let h=t("extraBudgetEvidence(hourlyFixture,ym)");
+ assert.equal(h.rate,210);
+ assert.equal(h.divisor,8);
+ run("hourlyRec.otherBonus=80;hourlyRec.items=[{type:'add',name:'合成津貼',amount:160}]");
+ h=t("extraBudgetEvidence(hourlyFixture,ym)");
+ assert.equal(h.rate,240,'210 hourly plus conservative 240/8 existing allowance, not contractual pay change');
+ assert.equal(t('compute(hourlyFixture,ym).hr'),210);
+ run("openExtraBudget('h')");
+ assert.equal(get('extraBudgetDivisor').value,'8');
+ assert.equal(get('extraBudgetRate').value,'240.00');
+ get('extraBudgetAmount').value='1600';get('extraBudgetDivisor').value='240';get('extraBudgetAck').checked=true;
+ run('runExtraBudget({preventDefault(){}})');assert.equal(get('extraBudgetApply').hidden,true);
+ get('extraBudgetDivisor').value='8';run('runExtraBudget({preventDefault(){}})');assert.equal(get('extraBudgetApply').hidden,false);
+ console.log('PASS draft application, authenticated payroll basis, divisor tampering, hourly wage, individual approval, invalidation, locked history');
 })().catch(e=>{console.error(e);process.exitCode=1;});

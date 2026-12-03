@@ -22,7 +22,7 @@ assert.match(get('absBody').innerHTML,/若請假計 91 分鐘/);
 run("setAbs(e.id,'part',date,-1,'personal',180)"); // Never trust a caller-supplied minute count.
 assert.deepEqual(json('[r.absChoice[date],Math.round(dayAgg(e,r).leaveH.personal*60),lateRaw(e,r).totalMin,writes]'),[{type:'personal',hours:91/60,min:91},91,0,1]);
 assert.match(get('absBody').innerHTML,/>91 分鐘</);
-assert.equal(run("computeLive(e,'2026-11',r).deducts.find(row=>row[0]==='事假扣薪')?.[1]"),228);
+assert.equal(run("computeLive(e,'2026-11',r).deducts.find(row=>row[0]==='事假扣薪')?.[1]"),227);
 run("r.absChoice[date]={type:'annual',hours:2,min:91};openAbs(false,'annual')");
 assert.match(get('absBody').innerHTML,/>91 分鐘</);
 assert.deepEqual(json("[(dayAgg(e,r).annualItems[0].hours*60),leaveDeskEntries(e.id)[0].hours*60,writes]"),[91,91,1]);

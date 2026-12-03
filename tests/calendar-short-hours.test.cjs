@@ -4,7 +4,7 @@ const html=fs.readFileSync(process.argv[2] || 'index.html','utf8');
 const src=html.split('<script>')[1].split('</script>')[0];
 const makeNode=()=>({value:'',html:'',options:[],style:{},classList:{add(){},remove(){}},addEventListener(){},appendChild(o){this.options.push(o);},querySelector(){return null;},set innerHTML(v){this.html=v;this.options=Array.from(v.matchAll(/<option value=/g));},get innerHTML(){return this.html;}});
 const nodes=new Map(),get=id=>nodes.get(id)??(nodes.set(id,makeNode()),nodes.get(id));
-const context={document:{createElement:()=>makeNode(),getElementById:get,addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(o){nodes.set(o.id,o);}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,setTimeout,clearTimeout,setInterval,clearInterval,Intl,location:{origin:'http://127.0.0.1'}};
+const context={confirm:()=>true,document:{createElement:()=>makeNode(),getElementById:get,addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(o){nodes.set(o.id,o);}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,setTimeout,clearTimeout,setInterval,clearInterval,Intl,location:{origin:'http://127.0.0.1'}};
 vm.createContext(context);
 vm.runInContext(src.slice(0,src.indexOf('function bootUI()')),context);
 const t=(q)=>JSON.parse(vm.runInContext('JSON.stringify('+q+')',context));
@@ -45,7 +45,7 @@ for(const [end,hours] of [['20:30',6.5],['21:30',7.5],['22:00',8]]){
   assert.equal(t("scheduledPaidHours(fixture,fx.m.days[0].wk,fx.m.days[0].date)"),hours);
 t('verifiedLeaveClose(curYM(),{pending:0,needsProof:0,approved:0,unknown:0},Date.now())');
   assert.equal(t("(recordCalendarReview(fixture,'2027-01',fx.m,'查核','測試','noneThisMonth',false),calendarMonthIssues(fixture,'2027-01',fx.m).length)"),0);
-  vm.runInContext("ingestRows(fx.punchRows,'synthetic.csv');commitAttendanceImport();fx.m=mrec(fixture.id);fx.h=fx.m.days.find(x=>x.status==='holiday');renderDay();",context);
+  vm.runInContext("ingestRows(fx.punchRows,'synthetic.csv');commitAttendanceImport(true);fx.m=mrec(fixture.id);fx.h=fx.m.days.find(x=>x.status==='holiday');renderDay();",context);
   assert.match(get('parseMsg').innerHTML,/打卡匯入成功/);
   assert.deepEqual(t("[fx.m.days[0].status,fx.m.days[0].hours,dayAgg(fixture,fx.m).holidayH]"),['holiday',null,hours]);
   assert.deepEqual(t("calendarMonthIssues(fixture,'2027-01',fx.m,true)"),[]);

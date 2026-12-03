@@ -17,7 +17,7 @@ const types=defaultSched();
 const mk=(id,empNo,name)=>({id,empNo,name,sched:types});
 state.employees=[mk('x','01','測試甲'),mk('y','02','測試乙'),mk('z','03','測試已確認'),mk('p','04','測試請假'),mk('q','05','測試他人')];
 attendanceJournalRoster={rows:state.employees.map(e=>({name:e.name,account:'synthetic_'+e.id})),expires:Date.now()+600000,epoch:dataEpoch};
-state.months['2027-02']={x:{days:[{date:'old'}]},z:{confirmed:true,snapshot:{net:99},days:[]},p:{days:[{leaveDesk:true}]}};
+state.months['2027-02']={x:{days:[{date:'2027-02-01'}]},z:{confirmed:true,snapshot:{net:99},days:[]},p:{days:[{leaveDesk:true}]}};
 localDB.ready=true;let writes=0;
 save=()=>writes++;renderAtt=openAbs=toast=()=>{};
 const head=['員工編號','中文姓名','日期','打卡'];
@@ -25,8 +25,10 @@ const punch=[head,['99','測試甲','2027/2/1','09:00'],['','','','17:00'],['01'
 const original=JSON.stringify(state);
 `);
 const msg=()=>get('parseMsg').innerHTML;
+assert.equal(run(`_decX('&#x59D3;&#21517; &amp;#21517; &#x110000;')`),'姓名 &#21517; �');
+
 run('ingestRows(punch,"<test>.xlsx")');
-assert.match(msg(),/尚未寫入.*新增 1 人、覆蓋 1 人、已確認略過 1 人、既有核對／請假保護略過 1 人/);
+assert.match(msg(),/尚未寫入.*新增 1 人、更新 1 人、已確認略過 1 人、既有核對／請假保護略過 1 人/);
 assert.match(msg(),/&lt;test&gt;/);
 assert.deepEqual(t('attendancePreview.entries.map(x=>[x.eid,x.status,x.dates.length])'),[['x','overwrite',2],['y','add',1],['z','locked',1],['p','protected',1]]);
 assert.deepEqual(t('[JSON.stringify(state)===original,curYM(),writes]'),[true,'2027-01',0]);
