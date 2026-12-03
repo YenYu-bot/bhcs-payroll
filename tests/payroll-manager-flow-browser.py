@@ -111,6 +111,8 @@ def check(page,tmp,url):
     nav('slip')
     page.evaluate("runLeaveCloseCheck('2026-11',async()=>({pending:0,needsProof:0,approved:0,unknown:0}))")
     for i in range(1,N+1):
+        page.locator('#slipEmployee').select_option(f'syn{i}')
+        expect(page.locator('#slips .slip:visible')).to_have_count(1)
         card=slip(f'合成老師{i:02}')
         assert card.count()==1,f'missing card {i}'
         for _ in range(12):
@@ -152,6 +154,16 @@ def check(page,tmp,url):
         assert all(f'合成老師{i:02}' in xml for i in range(1,N+1))
     page.get_by_role('button',name='正式列印 / 存 PDF').click()
     assert page.evaluate('window.formalPrintPassed')
+    # Print mode must reveal all slips despite the selected employee on screen.
+    page.evaluate("window.print=()=>window.dispatchEvent(new Event('beforeprint'))")
+    assert page.evaluate('printPayroll()')
+    page.emulate_media(media='print')
+    expect(page.locator('#slips .slip:visible')).to_have_count(N)
+    expect(page.locator('#slipPicker')).to_be_hidden()
+    page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+    expect(page.locator('#slips .slip:visible')).to_have_count(0)
+    page.emulate_media(media='screen')
+    expect(page.locator('#slips .slip:visible')).to_have_count(1)
     page.reload()
     page.evaluate('async () => {await storageReady;}')
     expect(page.locator('#storageSetup')).to_be_hidden()

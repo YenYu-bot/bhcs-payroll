@@ -148,6 +148,17 @@ table.data input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 
 .pill.gold{background:#f6efdc;color:var(--gold)}
 
 .slips{display:grid;gap:20px}
+.slip-picker[hidden]{display:none}
+.slip-picker{position:sticky;top:58px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0;padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--paper)}
+.slip-picker label{font-size:13px;font-weight:700;color:var(--ink)}
+.slip-picker select{flex:1 1 160px;min-width:0;max-width:340px;min-height:42px;font:inherit;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink)}
+.slip-picker button{min-height:40px}
+.slip-picker button:disabled{opacity:.5;cursor:default}
+.slip-picker-controls{display:flex;flex-wrap:wrap;gap:6px}
+.slip-picker-status{font-size:12px;color:var(--muted)}
+#slipReview{scroll-margin-top:62px}
+@media screen{#slips .slip-unselected{display:none}}
+@media(max-width:560px){.slip-picker select{max-width:none}.slip-picker-controls{width:100%}.slip-picker-controls button{flex:1 1 auto}}
 .slip{background:var(--paper);border:1px solid var(--line-strong);border-radius:4px;overflow:hidden;box-shadow:var(--shadow)}
 .slip-top{background:var(--ink);color:#fff;padding:16px 22px;display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:10px}
 .slip-top .co{font-size:17px;font-weight:800;letter-spacing:1px}
@@ -632,7 +643,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <button class="btn ghost sm" onclick="printPayroll(true)">🖨 列印內部草稿</button>
     <button class="btn primary sm" onclick="renderSlips()">更新薪資預覽</button>
   </div>
-  <p class="vlead no-print">每位員工的薪資單上都能「新增獎金／扣除」。要一次核對多人，可展開「調整本月獎金與代扣」。接著逐位核對應發、應扣與實發金額。尚未確認時只能預覽或列印內部草稿。本月應核算的薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
+  <p class="vlead no-print">每位員工的薪資單上都能「新增獎金／扣除」。要一次核對多人，可展開「調整本月獎金與代扣」。接著逐位核對應發、應扣與實發金額。尚未確認時只能預覽或列印內部草稿。畫面一次顯示一位，列印與匯出仍涵蓋本月全員。本月薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
   <p class="payroll-print-stop">本頁未開放直接列印薪資單。請先離開列印預覽，再使用「正式列印 / 存 PDF」或「列印內部草稿」。</p>
   <div class="note no-print" id="leaveCloseStatus"></div>
   <div class="stat-row no-print" id="statRow"></div>
@@ -651,8 +662,19 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     </div>
     <div class="note">「全勤」依出勤自動判定：<span class="pill ok">發放</span>、<span class="pill gold">病假比例扣</span>、<span class="pill warn">取消</span>。婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假依法不影響全勤。規則於步驟 1 各員工設定。</div>
   </details>
-  <h3 class="no-print" style="margin:12px 0">逐位核對薪資單</h3>
-  <div class="slips" id="slips"></div>
+  <section id="slipReview" aria-label="逐位核對薪資單">
+    <div class="slip-picker no-print" id="slipPicker" hidden>
+      <label for="slipEmployee">選擇員工</label>
+      <select id="slipEmployee" onchange="selectPayrollSlip(this.value,true)"></select>
+      <div class="slip-picker-controls">
+        <button type="button" id="slipPrev" class="btn ghost sm" onclick="movePayrollSlip(-1)">上一位</button>
+        <button type="button" id="slipNext" class="btn ghost sm" onclick="movePayrollSlip(1)">下一位</button>
+        <button type="button" id="slipPending" class="btn ghost sm" onclick="nextPendingPayrollSlip()">下一位待確認</button>
+      </div>
+      <span id="slipPickerStatus" class="slip-picker-status" role="status"></span>
+    </div>
+    <div class="slips" id="slips"></div>
+  </section>
 </section>
 </main>
 
@@ -1179,8 +1201,7 @@ function workbenchClick(ev){
   if(!workbenchTabs.includes(act))return;
   workbenchOrigin=origin;
   document.querySelector(`.step[data-v="${act}"]`).click();
-  const view=$('v-'+act),target=act==='att'?$('drop'):
-    act==='slip'&&id?[...view.querySelectorAll('.slip [data-eid]')].find(el=>el.dataset.eid===id)?.closest('.slip'):null;
+  const view=$('v-'+act),target=act==='att'?$('drop'):act==='slip'&&id&&selectPayrollSlip(id,true)?$('slipEmployee'):null;
   workbenchFocus(target||view.querySelector('h2'));
 }
 $('v-workbench').addEventListener('click',workbenchClick);
@@ -3857,11 +3878,53 @@ function runExtraBudget(ev){
 }
 
 function payrollBlockReason(c){const reasons=[];if(c.deferredNeeds?.length)reasons.push('遞延特休原年度工資依據待核對');reasons.push(...(c.leavePayrollBlocks||[]));return reasons.join('；')||'薪資尚有未完成核算項目';}
+const slipSelectionByMonth=new Map();
+let slipPickerRows=[];
+function pendingPayrollSlipIndex(i){
+  for(let j=1;j<slipPickerRows.length;j++){const n=(i+j)%slipPickerRows.length;if(!slipPickerRows[n].locked)return n;}
+  return -1;
+}
+function refreshSlipPickerStatus(i){
+  $('slipPrev').disabled=i<=0;
+  $('slipNext').disabled=i<0||i>=slipPickerRows.length-1;
+  $('slipPending').disabled=i<0||pendingPayrollSlipIndex(i)<0;
+  const row=slipPickerRows[i];
+  $('slipPickerStatus').textContent=row?'第 '+(i+1)+'／'+slipPickerRows.length+' 位｜'+(row.locked?'已確認':'未確認'):'';
+}
+function selectPayrollSlip(id,showStart=false){
+  const i=slipPickerRows.findIndex(x=>x.id===id);if(i<0)return false;
+  slipSelectionByMonth.set(curYM(),id);$('slipEmployee').value=id;
+  for(const card of $('slips').querySelectorAll('[data-slip-person]'))card.classList.toggle('slip-unselected',card.dataset.slipPerson!==id);
+  refreshSlipPickerStatus(i);
+  if(showStart)$('slipReview').scrollIntoView({block:'start'});
+  return true;
+}
+function showPayrollSlipAt(i){
+  if(!slipPickerRows[i])return;
+  selectPayrollSlip(slipPickerRows[i].id,true);
+  $('slipEmployee').focus({preventScroll:true});
+}
+function movePayrollSlip(delta){
+  const i=slipPickerRows.findIndex(x=>x.id===$('slipEmployee').value);
+  if(i>=0)showPayrollSlipAt(i+delta);
+}
+function nextPendingPayrollSlip(){
+  const i=slipPickerRows.findIndex(x=>x.id===$('slipEmployee').value);
+  if(i>=0)showPayrollSlipAt(pendingPayrollSlipIndex(i));
+}
 function renderSlips(keepAdjustmentInputs=false){
   if(!keepAdjustmentInputs)renderAdj();
   if(extraBudgetDialog)closeExtraBudget();
   const wrap=$('slips'),stat=$('statRow');
   const {wm}=payLabel(),ym=curYM(),roster=payrollMonthRoster(ym);
+  slipPickerRows=roster.map(({e,r,locked})=>({id:e.id,name:locked?(r?.snapshot?.payrollIdentity?.name||e.name):e.name,locked}));
+  const choose=slipPickerRows.find(x=>x.id===slipSelectionByMonth.get(ym))||slipPickerRows.find(x=>!x.locked)||slipPickerRows[0];
+  $('slipPicker').hidden=!choose;
+  if(choose)slipSelectionByMonth.set(ym,choose.id);
+  const picker=$('slipEmployee');
+  picker.innerHTML=slipPickerRows.map(row=>'<option value="'+esc(row.id)+'">'+esc(row.name)+(row.locked?' · 已確認':' · 未確認')+'</option>').join('');
+  picker.value=choose?.id||'';
+  refreshSlipPickerStatus(slipPickerRows.indexOf(choose));
   const leaveBlock=leaveCloseBlock(ym);
   const leaveStatusText=leaveBlock||(leaveCloseBlock(ym,true)
     ?'核對仍在 10 分鐘內，可以逐位確認；正式輸出前請重新核對。'
@@ -3878,7 +3941,7 @@ function renderSlips(keepAdjustmentInputs=false){
     const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${x[0]}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
     const notes=lateSlipNotes(c);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
     const cbadge=c.confirmed?'<span class="cbadge yes">✓ 已確認核算</span>':'<span class="cbadge no">草稿：尚未確認</span>';
-    return `<div class="slip${c.confirmed?' done':''}${c.settlementBlocked||conflict?' settlement-blocked':''}" data-block-reason="${esc(conflict?reason:payrollBlockReason(c))}">
+    return `<div data-slip-person="${esc(e.id)}" class="slip${e.id!==choose.id?' slip-unselected':''}${c.confirmed?' done':''}${c.settlementBlocked||conflict?' settlement-blocked':''}" data-block-reason="${esc(conflict?reason:payrollBlockReason(c))}">
       <div class="payroll-draft-print">內部草稿・不可付款或作正式薪資單</div>
       <div class="slip-actions no-print">${cbadge}<span class="grow"></span>
         ${c.confirmed?`<label class="payroll-paid-field">實際發薪日<input type="date" aria-label="登記 ${esc(who.name)} 的實際發薪日" data-eid="${esc(e.id)}" data-ym="${ym}" value="${dates.actual}" max="${payrollTaipeiToday()}" onchange="editPayrollActualDate(this)"></label>`:''}
