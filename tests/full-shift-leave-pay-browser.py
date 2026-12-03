@@ -18,7 +18,7 @@ def check(browser,url,width):
         page.evaluate("""() => {
           const sched=defaultSched();
           for(let k=1;k<=5;k++)sched['d'+k]={type:'work',start:'09:00',end:'16:00'};
-          state.employees=[{id:'syn',name:'合成教師',payType:'monthly',base:35000,perfect:1000,voidPersonal:false,sickPolicy:'none',brkMin:30,brkAfter:4,hire:'2025-01-01',sched}];
+          state.employees=[{id:'syn',name:'合成教師',payType:'monthly',base:35000,perfect:0,voidPersonal:false,sickPolicy:'none',brkMin:30,brkAfter:4,hire:'2025-01-01',sched}];
           $('pYear').value='2026';$('pMonth').value='11';renderActive();
         }""")
         page.locator('#stepNav [data-v=leaveDesk]').click()
@@ -29,16 +29,23 @@ def check(browser,url,width):
             page.locator('#ldFull').check()
             page.locator('#ldSave').click()
             expect(page.locator('#ldList')).to_contain_text(date)
+        page.locator('#ldDate').fill('2026-11-27')
+        page.locator('#ldType').select_option('sick')
+        page.locator('#ldPartial').check()
+        page.locator('#ldHours').fill('213')
+        page.locator('#ldSave').click()
+        expect(page.locator('#ldList')).to_contain_text('2026-11-27')
         page.locator('#stepNav [data-v=slip]').click()
         slip=page.locator('#slips .slip:visible')
-        expect(slip.locator('input[data-lb="事假扣薪"]')).to_have_value('1,200')
-        expect(slip.locator('input[data-lb="生理假扣薪"]')).to_have_value('600')
+        expect(slip.locator('input[data-lb="事假扣薪"]')).to_have_value('1,166')
+        expect(slip.locator('input[data-lb="生理假扣薪"]')).to_have_value('583')
+        expect(slip.locator('input[data-lb="病假扣薪"]')).to_have_value('318')
         expect(slip.locator('.slip-att')).to_contain_text('1 天（6 小時 30 分鐘）')
         expect(slip.locator('.slip-att')).to_contain_text('另生理假 1 天（6 小時 30 分鐘）')
         page.reload();page.evaluate('async()=>{await storageReady}')
         page.locator('#stepNav [data-v=slip]').click()
-        expect(slip.locator('input[data-lb="生理假扣薪"]')).to_have_value('600')
-        print(f'PASS {width}px from manager leave registration to real slip: full-shift personal 1200, menstrual 600, actual 390 minutes, persistence')
+        expect(slip.locator('input[data-lb="生理假扣薪"]')).to_have_value('583')
+        print(f'PASS {width}px from manager leave registration to real slip: full-shift personal 1166, menstrual 583, partial sick 318, actual 390 minutes, persistence')
     finally: page.close()
 
 if __name__=='__main__':

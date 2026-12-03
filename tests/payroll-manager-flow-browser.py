@@ -128,9 +128,9 @@ def check(page,tmp,url):
       return [c.net,c.late.totalMin,c.leave.sickHours,c.deducts.find(d=>d[0]==='遲到/早退扣薪')[1]];
     })""")
     assert totals[0]==[36000,0,0,0],totals
-    assert totals[1]==[35697,0,0,0],totals
+    assert totals[1]==[35698,0,0,0],totals
     assert totals[2]==[35950,20,0,50],totals
-    assert totals[3]==[35952,19,0,48],totals
+    assert totals[3]==[35953,19,0,47],totals
     assert totals[4]==[35400,0,8,0],totals
     assert totals[5]==[18370,30,0,0],totals
     assert totals[6]==[36650,0,0,0],totals
