@@ -342,10 +342,9 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <button class="step" data-v="calendar">2027 行事曆</button>
     <button class="step" data-v="att"><span class="n">2</span>出勤上傳</button>
     <button class="step" data-v="leaveDesk"><span class="n">3</span>請假登記</button>
-    <button class="step" data-v="adj"><span class="n">4</span>本月核算</button>
-    <button class="step" data-v="slip"><span class="n">5</span>薪資單</button>
-    <button class="step" data-v="leave"><span class="n">6</span>特休總覽</button>
-    <button class="step" data-v="history"><span class="n">7</span>薪資紀錄</button>
+    <button class="step" data-v="slip"><span class="n">4</span>薪資核算與薪資單</button>
+    <button class="step" data-v="leave"><span class="n">5</span>特休總覽</button>
+    <button class="step" data-v="history"><span class="n">6</span>薪資紀錄</button>
   </div>
 </nav>
 
@@ -570,24 +569,6 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </div>
 </section>
 
-<!-- 4. 本月核算 -->
-<section class="view" id="v-adj">
-  <h2 class="vh">本月獎金與代扣調整</h2>
-  <p class="vlead">填寫每位員工當月的其他獎金與其他代扣，並確認全勤與特休狀態。</p>
-  <div class="card pad">
-    <div class="tbl-wrap">
-      <table class="data" id="adjTable">
-        <thead><tr>
-          <th>員工</th><th class="num">其他獎金</th><th class="num">其他代扣</th><th class="num">本月加減項</th>
-          <th class="num">全勤</th><th class="num">特休剩餘</th><th class="num">特休未休工資</th><th class="num">預估實發</th>
-        </tr></thead>
-        <tbody id="adjBody"></tbody>
-      </table>
-    </div>
-  </div>
-  <div class="note">「全勤」依出勤自動判定：<span class="pill ok">發放</span>、<span class="pill gold">病假比例扣</span>、<span class="pill warn">取消</span>。婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假依法不影響全勤。規則於步驟 1 各員工設定。</div>
-</section>
-
 <!-- 6. 薪資紀錄 -->
 <section class="view" id="v-history">
   <h2 class="vh">薪資紀錄</h2>
@@ -640,18 +621,34 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <!-- 4. 薪資單 -->
 <section class="view" id="v-slip">
   <div class="toolbar no-print">
-    <h2 class="vh" style="margin:0">薪資單</h2>
+    <h2 class="vh" style="margin:0">薪資核算與薪資單</h2>
     <div class="spacer"></div>
     <button class="btn ghost sm" onclick="exportExcel()">⬇ 正式 Excel 總表</button>
     <button class="btn ghost sm" onclick="exportWord()">⬇ 正式 Word 薪資單</button>
     <button class="btn ghost sm" onclick="printPayroll()">🖨 正式列印 / 存 PDF</button>
     <button class="btn ghost sm" onclick="printPayroll(true)">🖨 列印內部草稿</button>
-    <button class="btn primary sm" onclick="renderSlips()">重新產生</button>
+    <button class="btn primary sm" onclick="renderSlips()">更新薪資預覽</button>
   </div>
-  <p class="vlead no-print">尚未確認時可在畫面預覽，或列印標示「不可付款」的內部草稿。本月應核算的薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
+  <p class="vlead no-print">有獎金或代扣要填，請展開「調整本月獎金與代扣」。接著逐位核對應發、應扣與實發金額。尚未確認時只能預覽或列印內部草稿。本月應核算的薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
   <p class="payroll-print-stop">本頁未開放直接列印薪資單。請先離開列印預覽，再使用「正式列印 / 存 PDF」或「列印內部草稿」。</p>
   <div class="note no-print" id="leaveCloseStatus"></div>
   <div class="stat-row no-print" id="statRow"></div>
+  <details id="payrollAdjustments" class="card pad no-print" style="margin:0 0 16px">
+    <summary style="cursor:pointer;min-height:36px;padding-top:4px"><strong>調整本月獎金與代扣</strong>　<span style="color:var(--muted);font-size:13px">沒有要調整，可直接核對下方薪資單</span></summary>
+    <p class="vlead" style="margin:6px 0 10px">修改後會立即更新下方的薪資單草稿，不會自動確認。</p>
+
+    <div class="tbl-wrap">
+      <table class="data" id="adjTable">
+        <thead><tr>
+          <th>員工</th><th class="num">其他獎金</th><th class="num">其他代扣</th><th class="num">本月加減項</th>
+          <th class="num">全勤</th><th class="num">特休剩餘</th><th class="num">特休未休工資</th><th class="num">預估實發</th>
+        </tr></thead>
+        <tbody id="adjBody"></tbody>
+      </table>
+    </div>
+    <div class="note">「全勤」依出勤自動判定：<span class="pill ok">發放</span>、<span class="pill gold">病假比例扣</span>、<span class="pill warn">取消</span>。婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假依法不影響全勤。規則於步驟 1 各員工設定。</div>
+  </details>
+  <h3 class="no-print" style="margin:12px 0">逐位核對薪資單</h3>
   <div class="slips" id="slips"></div>
 </section>
 </main>
@@ -1022,11 +1019,11 @@ $('stepNav').addEventListener('click',ev=>{const b=ev.target.closest('.step');if
   $('wbReturn').hidden=b.dataset.v==='workbench'||!workbenchOrigin;
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+b.dataset.v).classList.add('on');if(b.dataset.v==='workbench'&&workbenchOrigin)workbenchRefocus();else renderActive();});
 function activeView(){const v=document.querySelector('.view.on');return v?v.id.slice(2):'workbench';}
-function renderActive(){const v=activeView();if(v==='workbench')renderWorkbench();if(v==='emp')renderEmp();if(v==='calendar')renderCalendarHub();if(v==='att')renderAtt();if(v==='leaveDesk')renderLeaveDesk();if(v==='adj')renderAdj();if(v==='slip')renderSlips();if(v==='leave'){renderLeave();renderQuick();}if(v==='history')renderHistory();}
+function renderActive(){const v=activeView();if(v==='workbench')renderWorkbench();if(v==='emp')renderEmp();if(v==='calendar')renderCalendarHub();if(v==='att')renderAtt();if(v==='leaveDesk')renderLeaveDesk();if(v==='slip')renderSlips();if(v==='leave'){renderLeave();renderQuick();}if(v==='history')renderHistory();}
 
 /* ===== 月結工作台 ===== */
 let workbenchOrigin=null,workbenchModalOrigin=null;
-const workbenchTabs=['emp','calendar','att','leaveDesk','adj','slip'];
+const workbenchTabs=['emp','calendar','att','leaveDesk','slip'];
 // Shared month scope for workbench, slips, monthly exports and explicit confirmation.
 function payrollMonthMember(e,ym,r=state.months[ym]?.[e.id]){
   const pr=employment(e,ym),employed=pr.employed,locked=!!(r?.confirmed&&r.snapshot);
@@ -3254,7 +3251,7 @@ function setAtt(id,k,v){const r=mrec(id);if(r.confirmed)return;const n=v===''?0:
 let det={id:null,kind:null},detLeaveType='';
 const DET={attLeave:{title:'已登記請假明細'},items:{title:'本月其他加減項',key:'items'},day:{title:'應出勤日 / 出勤日曆',key:'days'},ot:{title:'加班明細（手動）',key:'otEvents'},annual:{title:'特休明細',key:'annualEvents'},late:{title:'遲到 / 早退明細',key:'lateEvents'}};
 function openDet(id,kind){det={id,kind};$('detTitle').textContent=DET[kind].title+' · '+emp(id).name+'（'+curYM()+'）';renderDet();$('detModal').classList.add('on');}
-function closeDet(){$('detModal').classList.remove('on');if(activeView()==='leaveDesk'){renderLeaveDesk();$('ldCalendar').focus();}else if(activeView()==='workbench')workbenchRefocus();else if(det.kind==='items')renderAdj();else renderAtt();}
+function closeDet(){$('detModal').classList.remove('on');if(activeView()==='leaveDesk'){renderLeaveDesk();$('ldCalendar').focus();}else if(activeView()==='workbench')workbenchRefocus();else if(det.kind==='items'&&activeView()==='slip'){renderSlips();workbenchFocus([...$('adjBody').querySelectorAll('[data-adj-items]')].find(el=>el.dataset.adjItems===det.id));}else renderAtt();}
 function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail();if(det.kind==='day')return renderDay();if(det.kind==='items')return renderItems();
   const e=emp(det.id),m=mrec(e.id),arr=m[DET[det.kind].key],lock=m.confirmed,dis=lock?' disabled':'',hr=hourly(e);
   const typeSel=(v,attr)=>`<select ${attr}${dis}>${Object.entries(OT_T).map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${t}</option>`).join('')}</select>`;
@@ -3592,16 +3589,21 @@ async function leaveDeskRegister(form,expectedToken){
 function renderAdj(){
   const body=$('adjBody');
   if(!state.employees.length){body.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">請先於步驟 1 建立員工</td></tr>';return;}
-  body.innerHTML=state.employees.map(e=>{const m=mrec(e.id),c=compute(e),dis=m.confirmed?' disabled':'';
+  body.innerHTML=state.employees.map(e=>{const m=peekRec(e.id,curYM())||blankRec(),c=compute(e),dis=m.confirmed?' disabled':'';
     const badge=c.perfectStatus==='manual'?'<span class="pill gold">手動覆寫</span>':c.perfectStatus==='void'?'<span class="pill warn">取消</span>':c.perfectStatus==='cut'?'<span class="pill gold">病假比例扣</span>':'<span class="pill ok">發放</span>';
     return `<tr><td>${esc(e.name)}${m.confirmed?' <span class="pill ok">已確認</span>':c.pendingReviews?' <span class="pill gold">待審核 '+c.pendingReviews+'</span>':''}</td>
-      <td class="editable"><input class="num" type="number" value="${m.otherBonus||''}"${dis} oninput="setAdj('${e.id}','otherBonus',this.value)"></td>
-      <td class="editable"><input class="num" type="number" value="${m.otherDeduct||''}"${dis} oninput="setAdj('${e.id}','otherDeduct',this.value)"></td>
-      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','items')">${(m.items||[]).length?(m.items.length+' 項 · '+(()=>{const s=m.items.reduce((t,x)=>t+(x.type==='add'?1:-1)*(+x.amount||0),0);return (s>=0?'+':'')+N(s);})()):'新增'} ▸</button></td>
+      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他獎金" value="${m.otherBonus||''}"${dis} oninput="setAdj('${e.id}','otherBonus',this.value)"></td>
+      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他代扣" value="${m.otherDeduct||''}"${dis} oninput="setAdj('${e.id}','otherDeduct',this.value)"></td>
+      <td class="num"><button class="btn ghost tiny" data-adj-items="${esc(e.id)}" onclick="openDet(this.dataset.adjItems,'items')">${(m.items||[]).length?(m.items.length+' 項 · '+(()=>{const s=m.items.reduce((t,x)=>t+(x.type==='add'?1:-1)*(+x.amount||0),0);return (s>=0?'+':'')+N(s);})()):'新增'} ▸</button></td>
       <td title="${esc(c.perfectNote)}">${badge}</td><td class="num">${c.annualLeft} 天</td>
       <td class="num">${c.annualPay?N(c.annualPay)+' <span class="pill gold">'+c.payDays+'日</span>':'—'}</td>
       <td class="num" id="net_${e.id}" style="font-weight:700;color:var(--pos)">${N(c.net)}</td></tr>`;}).join('');}
-function setAdj(id,k,v){mrec(id)[k]=(v===''?0:+v);save();const e=emp(id);$('net_'+id).textContent=N(compute(e).net);}
+function setAdj(id,k,v){const e=emp(id),m=peekRec(id,curYM());
+  if(!e||m?.confirmed||!['otherBonus','otherDeduct'].includes(k)||!Number.isFinite(+v))return;
+  mrec(id)[k]=v===''?0:+v;save();
+  const total=$('net_'+id);if(total)total.textContent=N(compute(e).net);
+  renderSlips(true);
+}
 
 /* ===== 4. 薪資單 ===== */
 function payLabel(){return {wm:$('pYear').value+' 年 '+(+$('pMonth').value)+' 月',pd:payrollPlannedDate(curYM())};}
@@ -3852,7 +3854,8 @@ function runExtraBudget(ev){
 }
 
 function payrollBlockReason(c){const reasons=[];if(c.deferredNeeds?.length)reasons.push('遞延特休原年度工資依據待核對');reasons.push(...(c.leavePayrollBlocks||[]));return reasons.join('；')||'薪資尚有未完成核算項目';}
-function renderSlips(){
+function renderSlips(keepAdjustmentInputs=false){
+  if(!keepAdjustmentInputs)renderAdj();
   if(extraBudgetDialog)closeExtraBudget();
   const wrap=$('slips'),stat=$('statRow');
   const {wm}=payLabel(),ym=curYM(),roster=payrollMonthRoster(ym);
