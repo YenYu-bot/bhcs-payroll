@@ -610,6 +610,13 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <div class="tbl-wrap"><table class="data" style="min-width:720px"><thead><tr><th>月份 / 員工</th><th class="num">應發</th><th class="num">應扣</th><th class="num">實發</th><th class="num">雇主勞退</th><th>確認時間</th></tr></thead><tbody id="histBody"></tbody></table></div>
   </div>
   <div class="card pad no-print" style="margin-top:16px">
+    <details id="annualAttendanceSection">
+      <summary><b>年度出缺勤統計</b></summary>
+      <p>使用上方所選年度。只讀已確認薪資的快照，舊資料缺明細會標示，不以目前考勤回填。</p>
+      <div id="annualAttendanceReport"></div>
+    </details>
+  </div>
+  <div class="card pad no-print" style="margin-top:16px">
     <h3 style="margin:0;font-size:15px">月結封存（至少保存 6 年）</h3>
     <p style="font-size:13px">匯出已確認薪資與逐日考勤的加密檔。公司需另存到限權位置，並保留原始打卡檔；不是 Firebase 同步，不會自動保存或刪除。</p>
     <div class="toolbar">
@@ -951,6 +958,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   <div class="modal-f"><button class="btn ghost" id="askCancel">取消</button><button class="btn primary" id="askOk">確定</button></div>
 </div></div>
 
+<script src="payroll-reports/annual-attendance.js"></script>
 <script>
 "use strict";
 /* ===== 2026（民國115年）官方級距（資料源：勞保局 / 健保署）===== */
@@ -4525,7 +4533,7 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
     .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
-function maskData(on){if(on)clearAttendanceJournalRoster();document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
+function maskData(on){if(on){clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
 function showLock(message=''){closeExtraBudget();closeLeavePortal();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
@@ -4681,6 +4689,11 @@ function renderHistory(){
   const yrs=[...new Set(Object.keys(state.months).map(k=>k.slice(0,4)))].sort().reverse();
   const sel=$('histYear');const cur=sel.value||yrs[0]||String(new Date().getFullYear());
   sel.innerHTML=(yrs.length?yrs:[cur]).map(y=>`<option${y===cur?' selected':''}>${y}</option>`).join('');
+  const report=$('annualAttendanceReport'),section=$('annualAttendanceSection');
+  if(report&&section){
+    const refresh=()=>{if(section.open&&payrollOutputSessionReady())window.BhcsAnnualAttendance?.mount(report,sel.value,state);else report.replaceChildren();};
+    section.ontoggle=refresh;refresh();
+  }
   const months=Object.keys(state.months).filter(k=>k.startsWith(cur)).sort().reverse();
   $('histBody').innerHTML=months.length?months.map(ym=>{const M=state.months[ym];let g=0,d=0,n=0,er=0,conf=0;const rows=[];
     state.employees.forEach(e=>{const r=M[e.id];if(!r)return;n++;if(r.confirmed&&r.snapshot){const s=r.snapshot;conf++;g+=s.gross;d+=s.totalDed;er+=s.pensionEr||0;
