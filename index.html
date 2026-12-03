@@ -629,6 +629,16 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     </div>
     <p id="monthArchiveStatus" role="status" aria-live="polite"></p>
     <div id="monthArchivePreview"></div>
+    <details id="monthArchiveCloud" hidden>
+      <summary>Firebase 每月封存</summary>
+      <p>全員核薪確認後，按雲端視窗的「立即同步」就會一併封存所選月份。查閱舊檔仍需匯出時的薪資密碼。</p>
+      <div class="toolbar">
+        <label>查找月份 <input type="month" id="monthCloudMonth"></label>
+        <button type="button" class="btn ghost sm" id="monthCloudList">查看雲端封存</button>
+      </div>
+      <p id="monthCloudStatus" role="status" aria-live="polite"></p>
+      <ul id="monthCloudFiles"></ul>
+    </details>
   </div>
   <div class="card pad" style="margin-top:16px">
     <div class="toolbar" style="margin-bottom:10px"><h3 style="margin:0;font-size:15px">異動紀錄</h3><div class="spacer"></div>
@@ -919,10 +929,11 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   <div class="modal-h"><h3>雲端同步</h3><button class="x" onclick="closeCloud()">×</button></div>
   <div class="modal-b"><div id="cloudInfo" style="font-size:13.5px;line-height:1.9"></div>
     <div class="note">資料在這台電腦先用<b>薪資密碼</b>加密才上傳，Firebase 上只有密文；登入的 Google 帳號須列在 Firestore 規則中。修改後約 2 秒自動上傳；其他電腦更新時會暫停上傳並提示，避免互相覆蓋。</div></div>
+  <p id="cloudMonthArchiveStatus" role="status" aria-live="polite" style="padding:0 16px"></p>
   <div class="modal-f"><button class="btn danger" id="cloudOut" onclick="cloudSignOut()">登出</button><div style="flex:1"></div>
     <button class="btn ghost sm" id="cloudPullBtn" onclick="cloudReload()">從雲端重新載入</button><button class="btn ghost sm" id="cloudPushBtn" onclick="cloudOverwrite()">以本機覆蓋雲端</button>
     <button class="btn ghost sm" onclick="exportRecovery()">匯出取代前復原備份</button>
-    <button class="btn ghost sm" id="cloudSyncNow" onclick="cloudConnect(true)">立即同步</button><button class="btn primary" id="cloudIn" onclick="cloudSignIn()">以 Google 帳號登入</button></div>
+    <button class="btn ghost sm" id="cloudSyncNow" onclick="syncNowWithMonthArchive()">立即同步</button><button class="btn primary" id="cloudIn" onclick="cloudSignIn()">以 Google 帳號登入</button></div>
 </div></div>
 
 <dialog id="extraBudgetBox" oncancel="event.preventDefault();closeExtraBudget()" class="no-print" aria-labelledby="extraBudgetTitle" style="width:min(540px,calc(100vw - 28px));max-height:90vh;overflow:auto;border:1px solid #bfd1d7;border-radius:14px;padding:20px;color:inherit">
@@ -4860,6 +4871,134 @@ async function inspectMonthArchive(input){
   }catch(err){if(monthArchiveSequence===sequence&&!sec.locked)archiveBoxMessage(err.name==='OperationError'?'密碼錯誤或封存檔已損壞。':(err instanceof SyntaxError?'檔案不是可讀的封存格式。':err.message));return false;}
 }
 
+/* ===== 可選的 Firebase 月結封存，不觸發日常同步 ===== */
+let connectedMonthArchive=null, combinedSyncBusy=false;
+function monthArchiveGuard(uid,epoch,key){
+  assertDataEpoch(epoch);
+  if(!payrollOutputSessionReady()||sec.key!==key||cloud.auth?.currentUser?.uid!==uid||
+     !cloud.auth?.currentUser?.emailVerified||cloud.conflict||cloud.uncertain||
+     storeGet(CLOUD_WRITE)||persistence.error||persistence.pending||localDirty())
+    throw Error('帳冊、密碼或帳號已變更，請重新同步再封存。');
+}
+async function syncNowWithMonthArchive(){
+  if(combinedSyncBusy)return false;
+  if(!connectedMonthArchive)return cloudConnect(true);
+  const btn=$('cloudSyncNow'),status=$('cloudMonthArchiveStatus'),ym=curYM();
+  const wasOnlyCheck=cloud.uncertain||!!storeGet(CLOUD_WRITE);
+  combinedSyncBusy=true;btn.disabled=true;status.textContent='';
+  try{
+    const ok=await cloudConnect(true);
+    if(wasOnlyCheck){status.textContent='月結封存：只核對雲端版本，沒有上傳。';return ok;}
+    if(!ok||cloud.conflict||cloud.uncertain||!sec.key||localDirty()||persistence.error){
+      status.textContent='月結封存：帳冊尚未完成同步，未封存。';return false;
+    }
+    const {epoch,key,salt,uid,data}=await dataOp(async epoch=>{
+      const key=sec.key,salt=sec.salt,uid=cloud.auth?.currentUser?.uid;
+      monthArchiveGuard(uid,epoch,key);
+      const members=payrollMonthRoster(ym).map(({e})=>e.id);
+      const m=state.months[ym];
+      if(!m||!Object.values(m).some(r=>r.confirmed&&r.snapshot))return {data:null};
+      const data=monthArchivePayload(state,ym,new Date().toISOString(),members);
+      await ensureStorageCurrent();
+      monthArchiveGuard(uid,epoch,key);
+      return {epoch,key,salt,uid,data};
+    });
+    if(!data){status.textContent=ym+' 月結封存：尚未確認薪資，未封存草稿。';return true;}
+    status.textContent=ym+' 月結封存：正在查核雲端…';
+    const guard=()=>monthArchiveGuard(uid,epoch,key);
+    const run=async()=>{
+      const arc=await connectedMonthArchive();
+      const saltB=b64(salt), decode=async bytes=>{
+        const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        if(p.salt!==saltB)return null; // An older password is not needed to store a new version.
+        return validateMonthArchive(JSON.parse(await decStr(p,key)));
+      };
+      const encode=async()=>{
+        guard();
+        const p=await encStr(JSON.stringify(data),key,salt);
+        return new TextEncoder().encode(JSON.stringify({format:MONTH_ARCHIVE_KIND,version:1,salt:p.salt,iv:p.iv,ct:p.ct}));
+      };
+      return arc.storeVersion(data,decode,encode,guard);
+    };
+    const result=navigator.locks?await navigator.locks.request('bhcs-payroll-month-cloud-'+ym,run):await run();
+    guard();
+    status.textContent=ym+(result.existed?' 月結已封存，內容未變，沒有重複上傳。':' 月結已封存，已核對雲端檔案。');
+    return true;
+  }catch(e){
+    let msg='未確認封存成功，請保留本機封存並重試。';
+    if(e.code==='storage/unauthorized')msg='此帳號沒有雲端封存權限。';
+    if(e.message?.includes('未確認或不完整的薪資單'))msg='還有薪資單未確認或不完整，未封存草稿。';
+    status.textContent=ym+' 月結封存：'+msg;
+    return false;
+  }finally{combinedSyncBusy=false;btn.disabled=false;}
+}
+
+async function initMonthArchiveCloud(){
+  const {enabled,bucket}=await import('./payroll-archive/config.mjs');
+  if(!enabled)return;
+  if(typeof bucket!=='string'||!/^[a-z0-9][a-z0-9._-]+$/.test(bucket))throw Error('尚未設定薪資封存儲存空間。');
+  const {archiveStorage}=await import('./payroll-archive/storage.mjs');
+  connectedMonthArchive=async()=>{
+    const sdk=await import(FB_BASE+'firebase-storage.js');
+    return archiveStorage(sdk,sdk.getStorage(cloud.app,'gs://'+bucket));
+  };
+  const $c=id=>$('monthCloud'+id), status=x=>{$c('Status').textContent=x;};
+  const month=$c('Month'), files=$c('Files');
+  let busy=false;
+  $('monthArchiveCloud').hidden=false;
+  $('monthArchiveCloud').addEventListener('toggle',()=>{if(!month.value)month.value=curYM();});
+  function guard(uid,epoch){
+    assertDataEpoch(epoch);
+    if(activeView()!=='history'||!payrollOutputSessionReady()||cloud.auth?.currentUser?.uid!==uid)
+      throw Error('操作已取消。請回到薪資紀錄、登入雲端並解鎖後再試。');
+  }
+  async function action(fn){
+    if(busy)return;
+    busy=true;$c('List').disabled=true;
+    try{
+      const user=cloud.auth?.currentUser,epoch=dataEpoch;
+      if(!user?.emailVerified)throw Error('請先用已授權的帳號登入雲端並解鎖薪資系統。');
+      guard(user.uid,epoch);
+      status('正在連線…');
+      const arc=await connectedMonthArchive();
+      const check=()=>guard(user.uid,epoch);
+      check();await fn(arc,check);
+    }catch(e){
+      const message=e.code==='storage/unauthorized'?'此帳號無權使用雲端封存。':
+        e.name==='OperationError'?'密碼錯誤或封存檔已損壞。':
+        e.code?.startsWith('storage/')?'尚未確認完成。請保留原檔，確認連線後可選同一檔重試。':e.message;
+      status(message||'雲端操作未完成。');
+    }finally{busy=false;$c('List').disabled=false;}
+  }
+  month.onchange=()=>{files.replaceChildren();status('');};
+  function listing(ym,token=null){
+    action(async(arc,check)=>{
+      const page=await arc.list(ym,token);check();
+      if(ym!==month.value){status('已切換月份，請重新查詢。');return;}
+      files.replaceChildren();
+      for(const f of page.files){
+        const li=document.createElement('li'),button=document.createElement('button');
+        button.type='button';button.className='btn ghost sm';
+        button.textContent='下載 '+new Date(f.created).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+' · '+f.name.slice(0,8);
+        button.onclick=()=>action(async(store,verify)=>{
+          if(ym!==month.value)throw Error('請先重新查詢月份。');
+          const bytes=await store.read(ym,f.name);verify();
+          dl(new Blob([bytes],{type:'application/json'}),'百宏薪資考勤封存_'+ym+'_'+f.name.slice(0,12)+'_加密.json');
+          status('已核對並開始下載。可使用「查驗封存檔」開啟，不會覆蓋帳冊。');
+        });
+        li.append(button);files.append(li);
+      }
+      if(page.next){
+        const li=document.createElement('li'),b=document.createElement('button');
+        b.type='button';b.textContent='下一頁';b.onclick=()=>listing(ym,page.next);li.append(b);files.append(li);
+      }
+      status(page.files.length?'選擇一筆封存來下載。':'這個月沒有找到雲端封存。');
+    });
+  }
+  $c('List').onclick=()=>listing(month.value);
+}
+initMonthArchiveCloud().catch(()=>{});
+
 /* ===== 自訂薪資項目 ===== */
 const ITEM_SUGGEST=['職務加給','主管加給','交通津貼','伙食津貼','課程鐘點費','代課費','招生獎金','績效獎金','三節獎金','年終獎金','預支薪資','借支扣回','宿舍費','制服費'];
 function itemDatalist(){const names=new Set(ITEM_SUGGEST);state.employees.forEach(e=>(e.fixedItems||[]).forEach(x=>x.name&&names.add(x.name)));
@@ -5035,7 +5174,7 @@ function cloudConnect(interactive){const expected=JSON.stringify(state);return c
     const ok=await cloudPullWithPassLocked(meta,epoch,expected);if(ok)cloudWatch();return ok;}
   if(meta.rev!==cloud.rev){if(localDirty()&&(state.employees.length||Object.keys(state.months).length)&&!confirm('雲端有不同版本。本機資料可能尚未上傳，確定載入雲端取代本機？\n取消會保留本機並暫停同步；如需覆蓋雲端，請另按「以本機覆蓋雲端」。')){noteConflict();cloudWatch();return false;}
     await cloudPullLocked(meta,sec.key,epoch,expected);}
-  else if(localDirty())await cloudPushLocked(true,epoch);
+  else if(localDirty()){const ok=await cloudPushLocked(true,epoch);cloudWatch();return ok;}
   else setStatus('雲端：已同步');cloudWatch();return true;
 });}
 function cloudPullWithPass(meta){const expected=JSON.stringify(state);return cloudOp(epoch=>cloudPullWithPassLocked(meta,epoch,expected));}
@@ -5116,6 +5255,7 @@ function renderCloud(){const on=!!cloud.user;
   if(needsCheck)$('cloudInfo').innerHTML+='<br><b>首次或中斷後核對：</b>'+(cloud.checkedMeta===undefined?'還沒讀取伺服器。':cloud.checkedMeta===null?'伺服器沒有可讀取的備份版本。':'伺服器有備份，版本 '+N(cloud.checkedMeta.rev)+'。')+'先匯出本機加密 JSON；核對不會上傳，下載會取代本機，覆蓋會取代雲端。';
   $('cloudIn').style.display=on?'none':'';$('cloudOut').style.display=on?'':'none';$('cloudSyncNow').style.display=on?'':'none';
   $('cloudSyncNow').textContent=needsCheck?'只核對雲端版本':'立即同步';
+  if(on&&connectedMonthArchive&&!needsCheck)$('cloudInfo').innerHTML+='<br>計薪月份：'+esc(curYM())+'（全員確認後，立即同步會一併封存）';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
 
 /* ===== 單日缺勤：選擇事假／病假／特休… ===== */

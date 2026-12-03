@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {blockers}=require('../payroll-archive/preflight.cjs');
+const name='bhcs-exclusive-archive-example';
+const OK={billing:{name:'projects/bhcs-payroll/billingInfo',billingEnabled:true},bucket:{name,projectNumber:'437577717604',iamConfiguration:{publicAccessPrevention:'enforced',uniformBucketLevelAccess:{enabled:true}},cors:[{origin:['https://yenyu-bot.github.io'],method:['GET']}]},iam:{bindings:[]}};
+assert.deepEqual(blockers(OK,name),[]);
+const fails=(edit,expected)=>{
+  const input=structuredClone(OK);
+  edit(input);
+  assert(blockers(input,name).some(e=>e.includes(expected)));
+};
+fails(x=>x.billing.billingEnabled=false,'計費');
+fails(x=>x.billing.name='projects/bhcs-leave/billingInfo','計費');
+fails(x=>x.bucket.projectNumber='123','所屬');
+fails(x=>x.bucket.iamConfiguration.publicAccessPrevention='inherited','公開存取');
+fails(x=>x.bucket.iamConfiguration.uniformBucketLevelAccess.enabled=false,'公開存取');
+fails(x=>delete x.iam.bindings,'IAM');
+fails(x=>x.iam.bindings=[{role:'roles/storage.objectViewer',members:['allAuthenticatedUsers']}],'IAM');
+fails(x=>x.bucket.cors[0].origin.push('*'),'下載來源');
+fails(x=>x.bucket.cors[0].method=['POST'],'下載來源');
+fails(x=>x.bucket.lifecycle={rule:[{action:{type:'Delete'},condition:{age:365}}]},'六年');
+fails(x=>x.bucket.lifecycle={rule:[{action:{type:'Delete'},condition:{createdBefore:'2026-01-01'}}]},'六年');
+fails(x=>x.bucket.retentionPolicy={isLocked:true},'單獨核對');
+console.log('PASS release preflight: wrong billing project, public access, foreign bucket, permissive origin and early deletion all block.');
