@@ -446,7 +446,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <li><b>病假</b>（請假規則 §4）：一年內未超過 30 日部分半薪，超過部分不給薪（依同年度各月累計）。<b>生理假</b>每年 3 日不併入病假，半薪；超過併入病假。<b>事假</b>（含家庭照顧假）不給薪。<b>婚、喪、公假</b>照給工資。</li>
         <li><b>全勤獎金</b>（請假規則 §9、性平法 §21）：婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假<b>不得</b>影響全勤；普通傷病假只能按日數比例扣發（<code>全勤 × 病假日數 ÷ 30</code>），或選擇不扣；一般事假可設定是否取消。</li>
         <li><b>颱風假</b>（天然災害發生事業單位勞工出勤管理及工資給付要點）：停止上班日未出勤不算缺勤、不扣全勤、不計遲到；工資預設不給薪（依勞資約定，應載明於勞動契約或工作規則；可改為照給）；照常出勤者可設定加給。相關金額列入審核。</li>
-        <li><b>單日缺勤</b>：同日遲到與早退按實際分鐘、不進位。1～120 分鐘，已簽授權且當月未撤回者可由主管在「120 分鐘內特休核定」按實際分鐘批次抵充，不另送假單；超過 120 分鐘，整筆在「缺勤人工審批」由主管逐日審批，完成前不能確認薪資或正式出單。選定假別後該日不再另計遲到早退。</li>
+        <li><b>單日缺勤</b>：同日遲到與早退按實際分鐘、不進位。1～120 分鐘，已簽授權且當月未撤回者可由主管在「120 分鐘內出勤處理」按實際分鐘批次抵充，不另送假單；超過 120 分鐘，整筆在「缺勤人工審批」由主管逐日審批，完成前不能確認薪資或正式出單。鎖血擋住特休抵充時，主管可逐筆選擇不扣薪；不抵特休、不登記假單、仍保留出勤紀錄。選定一般假別後該日仍依假別計算。</li>
         <li><b>特休預支</b>：有日期的正式特休，整天或部分時數均可預支；遲到早退與缺勤批次抵充仍只用現有餘額。特休年度終結當月，請在薪資單選擇「抵下期特休／公司吸收／按日薪扣回」，未審核不結轉、不扣回；抵下期或扣薪須先核對員工約定。</li>
         <li><b>特休 12 月結算</b>：曆年制（每年 1/1–12/31，施行細則 §24 第 2 項第 2 款）的未休特休在 12 月薪資自動結算並列入審核；週年制的年度終結在到職週年日，須於 30 日內發給（§24-1），無法統一於 12 月。新員工預設曆年制。</li>
         <li><b>特休抵扣遲到早退</b>：依 §38，特休期日由勞工排定，雇主不得片面以特休抵扣。選擇此方式時，系統計算應抵時數（可設定每次以 15／30／60 分為單位），並列為待審核項目，請確認員工已申請或同意；特休不足部分依設定扣薪或取消全勤。</li>
@@ -511,7 +511,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   <div class="card pad" style="margin-top:16px">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px"><h3 style="margin:0;font-size:15px">本月出勤核算表</h3><span class="spacer" style="flex:1"></span>
       <span style="font-size:12.5px;color:var(--ink-soft)">缺勤轉請假：按實際分鐘，不進位</span>
-      <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內特休核定</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
+      <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內出勤處理</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。休息日請假另列，不算作一般假別時數。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button></p>
     <div class="tbl-wrap">
@@ -1097,7 +1097,7 @@ function workbenchRead(ym){
       if(include)try{c=compute(e,ym);}catch(ex){err=true;}
       const missing=(r.days||[]).filter(d=>d.status==='missing');
       const abs=absUnresolved(e,r);
-      const staleAbs=staleBatchAnnualDates(e,r,ym);
+      const staleAbs=[...staleBatchAnnualDates(e,r,ym),...staleLateWaiverDates(e,r,ym)];
       const reviews=(c?.reviews||[]).filter(x=>x.st==='pending');
       const issues=[];
       const dates=list=>list.map(x=>x.date).filter(Boolean).slice(0,4).join('、')+(list.length>4?' 等':'');
@@ -1105,7 +1105,7 @@ function workbenchRead(ym){
         if(conflict)issues.push({text:reason,act:attendance?'day':'slip',key:'outsideConflict'});
         if(err||r.confirmed)issues.push({text:'核算或已確認快照無法讀取，請核對薪資單；暫不列入小計。',act:'slip',key:'compute'});
         if(missing.length)issues.push({text:'漏打卡 '+missing.length+' 天'+(dates(missing)?' · '+dates(missing):''),act:'day',key:'missing'});
-        for(const [type,label,act] of [['annual','120 分鐘內特休待核定','absenceAnnual'],['manual','缺勤待人工審批','absence']]){
+        for(const [type,label,act] of [['annual','120 分鐘內出勤待處理','absenceAnnual'],['manual','缺勤待人工審批','absence']]){
           const pending=[...abs.filter(x=>absenceRoute(x)===type),...(type==='annual'?staleAbs.map(date=>({date})):[])];
           if(pending.length)issues.push({text:label+' '+pending.length+' 筆'+(dates(pending)?' · '+dates(pending):''),act,key:'unresolved:'+type});
         }
@@ -1624,7 +1624,7 @@ function calendarMonthIssues(e,ym,r,ignoreReview=false){
  if(!/^2027-(0[1-9]|1[0-2])$/.test(ym))return ['本年度假日未支援，不能正式計薪'];
  const errs=calendarPlanIssues(e,calendarPlan(e),ym);if(errs.length)return errs;
  const hs=employeeHolidaySet(e,ym),R=ymRange(ym),records=r.days||[];
- if(Object.values(r.att||{}).some(x=>x!==''&&x!=null&&(!Number.isFinite(+x)||+x!==0))||(r.annualEvents||[]).length||Object.keys(r.absChoice||{}).length)errs.push('2027 核對須使用逐日假別，無日期總時數／其他入口特休或缺勤來源尚未支援，避免重複或扣到假日');
+ if(Object.values(r.att||{}).some(x=>x!==''&&x!=null&&(!Number.isFinite(+x)||+x!==0))||(r.annualEvents||[]).length||Object.entries(r.absChoice||{}).some(([date,x])=>x?.type!==LATE_WAIVER||!lateWaiverValid(e,r,date,x,ym)))errs.push('2027 核對須使用逐日假別，無日期總時數／其他入口特休或缺勤來源尚未支援，避免重複或扣到假日');
  if((r.otEvents||[]).length)errs.push('2027 加班須由實際逐日出勤計算；額外手動加班來源尚未支援，避免重複計算');
  const lateDates=new Set();for(const x of r.lateEvents||[]){const d=x&&records.find(d=>d.date===x.date),span=x&&scheduledPaidHours(e,wkOf(x.date),x.date);if(!x||!calDate(x.date)||!x.date.startsWith(ym+'-')||!calEmployed(e,x.date)||calType(e,x.date)!=='work'||hs.has(x.date)||!d||(d.status||'work')!=='work'||(d.kind||'work')!=='work'||lateDates.has(x.date)||!Number.isFinite(span)||span<=0||span>8||![x.late,x.early].every(n=>n==null||Number.isFinite(+n)&&+n>=0)||(+x.late||0)+(+x.early||0)>span*60)errs.push('遲到早退須對應本月正常出勤單一日期，分鐘不可重複或超過正常淨班別');if(x)lateDates.add(x.date);}
  // 計薪實際分類必須與同一映射一致；不自行覆蓋打卡或舊明細。
@@ -1835,11 +1835,14 @@ function periodsFor(e,upto){const h=pd(e.hire);if(h==null)return {list:[],segs:[
   if(e.leaveSystem==='cal'){const list=[];for(let y=y0;y<=y1+1;y++)list.push({label:y+' 年',start:Date.UTC(y,0,1),end:Date.UTC(y+1,0,1),days:roundCal(calGrant(segs,y))});return {list,segs};}
   return {list:[{label:'未滿 6 個月',start:h,end:addM(h,6),days:0,preGrant:true},...segs.map(s=>Object.assign({},s))],segs};}
 function lateRaw(e,r){const grace=(e.lateGrace!=null&&e.lateGrace!=='')?+e.lateGrace:15;
-  const AC=effectiveAbsChoices(e,r),TY=typhoonSet(),pending=new Set(absencePendingManual(e,r).map(x=>x.date));
+  const AC=effectiveAbsChoices(e,r),TY=typhoonSet(),pending=new Set([...absencePendingManual(e,r).map(x=>x.date),...staleLateWaiverDates(e,r)]);
   if(!r.confirmed)for(const ev of r.lateEvents||[])if(annualReserveDays(e,String(ev.date||'').slice(0,7))&&!AC[ev.date])pending.add(ev.date);
   const detail=r.lateEvents.filter(ev=>!(AC[ev.date]&&AC[ev.date].type!=='late')&&!TY.has(ev.date)&&!pending.has(ev.date)).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(ev=>({date:ev.date,late:+ev.late||0,early:+ev.early||0,m:(+ev.late||0)+(+ev.early||0)}));
   const totalMin=detail.reduce((s,x)=>s+x.m,0),u=+e.lateUnit||0,needMin=detail.reduce((s,x)=>s+(u>0?Math.ceil(x.m/u)*u:x.m),0);
-  return {grace,detail,totalMin,needMin,over:totalMin>grace,count:detail.length};}
+  const waived=Object.entries(AC).filter(([,x])=>x?.type===LATE_WAIVER)
+    .map(([date,x])=>({date,late:x.late,early:x.early,m:x.min})).sort((a,b)=>a.date.localeCompare(b.date));
+  const waivedMin=waived.reduce((sum,x)=>sum+x.m,0);
+  return {grace,detail,totalMin,needMin,over:totalMin>grace,attendanceOver:totalMin+waivedMin>grace,count:detail.length,waived,waivedMin};}
 // 依日期排序的特休使用紀錄（含期初、明細、遲到早退抵扣），只取 refX 之前
 function usageItems(e,refX){const items=[];
   if(+e.priorUsed>0){const t=pd(e.priorAsOf);const tt=t!=null?t:pd(e.hire);if(tt!=null)items.push({t:tt,days:+e.priorUsed,kind:'prior',full:true});}
@@ -1933,6 +1936,8 @@ function processLate(e,r,ym,LS){const L=lateRaw(e,r);let pol=e.lateePolicy||'ann
       const remMin=Math.max(0,L.needMin-off*HPD*60);L.remMin=remMin;
       // 扣薪只能依實際未提供勞務的時間：未抵扣比例 × 實際分鐘
       if(remMin>0.5){L.offsetFallback=true;if(e.lateFallback!=='deduct')L.voids=true;if(e.lateFallback!=='void')L.deduct=Math.round(L.totalMin*(remMin/L.needMin)/60*hourly(e));}}}
+  // The manager waives the wage deduction, not the separate attendance bonus rule.
+  if(L.waivedMin&&L.attendanceOver&&(pol==='both'||pol==='voidPerfect'))L.voids=true;
   return L;}
 
 /* ===== 病假年度累計 ===== */
@@ -2457,7 +2462,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(A.absent>0&&absentOK&&perfectFull>0){perfect=0;perfectStatus='void';perfectNote='曠職 '+A.absent+' 天，取消全勤';}
   else if(school){
     const late=lateRaw({...e,lateGrace:15,lateUnit:0},lateRec);
-    const cause=ML.personal>0||late.over||restPersonal>0;
+    const cause=ML.personal>0||late.attendanceOver||restPersonal>0;
     const cut=cause?Math.max(0,Math.min(perfectFull,Number(school.cfg.cut)||0)):0;
     const sickCut=Math.min(perfectFull,Math.floor(perfectFull*ordinarySickD/30+1e-9));
     perfect=Math.max(0,perfectFull-cut-sickCut);
@@ -2637,7 +2642,8 @@ function computeLive(e,ym,r,budgetEvidence=null){
   for(const reason of ML.sickShiftIssues){const msg=reason+'，請核對逐日紀錄後再確認薪資。';leavePayrollBlocks.push(msg);warns.push(msg);}
   for(const n of previousOpenNeg){const msg=n.ym+' 特休年度透支尚未完成核定；請回該月審核，不可跳月結算或重複扣回。';leavePayrollBlocks.push(msg);warns.push(msg);}
   if(ovHasAnnualYearClaw(r)){const msg='特休年度透支扣回不得手動覆寫，請移除覆寫並走年度透支審核。';leavePayrollBlocks.push(msg);warns.push(msg);}
-  for(const date of staleBatchAnnualDates(e,r,ym)){const msg=date+' 的特休批次抵充已失效，請到「120 分鐘內特休核定」撤回後重新核對。';leavePayrollBlocks.push(msg);warns.push(msg);}
+  for(const date of staleBatchAnnualDates(e,r,ym)){const msg=date+' 的特休批次抵充已失效，請到「120 分鐘內出勤處理」撤回後重新核對。';leavePayrollBlocks.push(msg);warns.push(msg);}
+  for(const date of staleLateWaiverDates(e,r,ym)){const msg=date+' 的遲到早退免扣薪核定已失效，請到「120 分鐘內出勤處理」撤回後重新核對。';leavePayrollBlocks.push(msg);warns.push(msg);}
   const protectedDays=reserveForCurrentDraft(e,r,ym);
   if(protectedDays)for(const x of absenceRows.filter(x=>x.kind==='part')){
     if(!x.choice||(x.choice==='annual'&&absenceQuickAnnualAvailable(e,r,x.date)+1e-6<x.min)){
@@ -2799,14 +2805,14 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const endedHere=!LS.cur?LS.periods.filter(p=>p.tracked&&ymOf(p.end-DAY)===ym).pop():null;
   let annualLeft=LS.cur?D2(LS.cur.remaining):endedHere?D2(endedHere.remaining):0;
   if(ov['特休剩餘']!=null&&ov['特休剩餘']!==''){annualLeft=+ov['特休剩餘'];ovList.push('特休剩餘');}
-  const absence={absentDays:A.absent,pendingDays:A.pending,offsetH:D2(L.offsetDays*HPD),pendingH:D2(A.pendingH),absentH:D2(A.absentH),lateMin:L.totalMin,missing:A.missing,total:D2(A.pendingH+A.absentH+L.totalMin/60)};
+  const absence={absentDays:A.absent,pendingDays:A.pending,offsetH:D2(L.offsetDays*HPD),pendingH:D2(A.pendingH),absentH:D2(A.absentH),lateMin:L.totalMin+L.waivedMin,missing:A.missing,total:D2(A.pendingH+A.absentH+(L.totalMin+L.waivedMin)/60)};
   const hoursInfo=hrly?{rate:hr,regH:D2(A.regH+(+r.att.extraHours||0)),extraH:D2(+r.att.extraHours||0),holidayH:D2(A.holidayH),offH:D2(A.offH),paidLeaveH:D2(ML.paidLeave),annualH:D2(annualH),
     halfH:D2((sickHalf+menOwn)*HPD),typhoonH:D2(typhoonPaid?A.typhoonH:0),typhoonWorkH:D2(A.typhoonWorkH)}:null;
   return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(protectedDays?{annualReserveNoLegacy:true}:{}),...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
     hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
     leave:{sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
-    late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback},
+    late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,waived:L.waived,waivedMin:L.waivedMin,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback},
     pensionEr,pr,overridden:ovList,confirmed:!!r.confirmed,locked:false,
     leaveCur:LS.cur?{label:LS.cur.label,start:LS.cur.start,end:LS.cur.end,days:LS.cur.days,carryIn:LS.cur.carryIn,negIn:D2(LS.cur.negIn||0),used:D2(LS.cur.used)}:null};}
 function visibleRows(c,arr){const core=c.payType==='hourly'?['工時工資','勞保費','健保費']:['底薪','勞保費','健保費'];return arr.filter(x=>x[1]!==0||x[0]===REST_LEAVE_WAGE_LABEL||core.includes(x[0])||c.overridden.includes(x[0]));}
@@ -3315,7 +3321,7 @@ function renderAtt(){absBtnText();
       <td class="num">${N(c.ot.pay)}</td>
       ${inp('sick')}${inp('protectedSick')}${inp('menstrual')}${inp('personal')}${inp('carePersonal')}${inp('family')}${inp('paidLeave')}
       <td class="num">${attendanceLeaveCell(e,'annual',forType('annual'),true)}</td>
-      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','late')">${L.totalMin} 分 · ${L.count} 次 ▸</button></td>
+      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','late')">${(L.totalMin||0)+(L.waivedMin||0)} 分 · ${(L.count||0)+(L.waived?.length||0)} 次 ▸</button></td>
       <td class="num">${handle}</td></tr>`;}).join('');}
 function setAtt(id,k,v){const r=mrec(id);if(r.confirmed)return;const n=v===''?0:Math.max(0,+v);
   if(n>0&&LEAVE_ST.includes(k)&&leaveDeskHasRegistration(r)){toast('本月已有逐日請假登記，請勿再補登無日期的請假時數。');return renderAtt();}
@@ -3357,7 +3363,8 @@ function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail
   else{const L=c.late,pol=e.lateePolicy||'annualOffset';s=`本月累計 <b>${L.totalMin}</b> 分（寬限 ${L.grace} 分）`;
     if(L.paidByPunch)s+='　→　計時人員依打卡實際工時計薪，未計薪時間不另扣';
     else if(L.over){const act=pol==='both'?`<b style="color:var(--neg)">取消當月全勤＋扣薪 -${N(L.deduct)}</b>`:pol==='voidPerfect'?'<b style="color:var(--neg)">取消當月全勤</b>':pol==='annualOffset'?`特休抵扣 <b>${D2(L.offsetDays*HPD)}</b> 小時（應抵 ${D2(L.needMin/60)} 小時）`+(L.offsetFallback?`，<b style="color:var(--neg)">特休不足，${[L.voids&&'取消全勤',L.deduct&&'扣薪 -'+N(L.deduct)].filter(Boolean).join('＋')}</b>`:''):`按分鐘扣薪 <b>-${N(L.deduct)}</b>`;s+='　→　超過寬限，'+act;}
-    else s+='　→　未超過，不扣全勤、不扣薪';}
+    else s+=L.waivedMin?'　→　沒有超過扣薪適用的寬限':'　→　未超過，不扣全勤、不扣薪';}
+  if(det.kind==='late'&&c.late.waivedMin)s+='<br>另有 '+c.late.waivedMin+' 分鐘已由主管核定不扣薪、不抵特休（非請假）；全勤照原規則。';
   if(lock)s+='<br><span class="pill ok">本月薪資單已確認，明細鎖定</span>';
   $('detSummary').innerHTML=s;}
 function rotatingHolidayRowLabel(e,d,i,lock){
@@ -3715,7 +3722,7 @@ function lateSlipNotes(c){
     else if(L.over)notes.push('逾寬限'+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
     else if(Number.isFinite(L.grace))notes.push(`未逾 ${L.grace} 分鐘寬限。`);
   }
-  return notes.concat(lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
+  return notes.concat(lateSlipGroup('主管核定不扣薪（不抵特休，非請假）',L.waived||[]),lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
 }
 function leaveText(c){const l=c.leave,p=[];if(c.typhoon&&c.typhoon.days)p.push('颱風假 '+c.typhoon.days+' 天');if(c.typhoon&&c.typhoon.workH)p.push('天災停班日出勤 '+c.typhoon.workH+'h');
   if(l.paid)p.push('婚喪公假 '+l.paid+' 日');
@@ -3735,7 +3742,7 @@ function hoursTotal(c){const h=c.hoursInfo;if(!h)return null;const paid=D2(h.hol
 function fmtH(h){h=D2(h||0);return h?`${D2(h/HPD)} 天（${h} 時）`:'0 天';}
 function attSum(c){const a=c.absence||{},l=c.leave||{},t=c.attend||{},L=c.late||{};
   const abs=[];if(a.absentDays)abs.push(`曠職 ${a.absentDays} 天`);if(a.pendingDays)abs.push(`未打卡待確認 ${a.pendingDays} 天`);if(a.missing)abs.push(`漏打卡 ${a.missing} 天`);
-  if(L.totalMin)abs.push(`遲到早退 ${L.totalMin} 分`+(a.offsetH?`（特休抵扣 ${a.offsetH} 時）`:''));
+  if(L.totalMin||L.waivedMin)abs.push(`遲到早退 ${(L.totalMin||0)+(L.waivedMin||0)} 分`+(a.offsetH?`（特休抵扣 ${a.offsetH} 時）`:'')+(L.waivedMin?`（主管核定免扣薪 ${L.waivedMin} 分）`:''));
   const annualH=D2((l.annualH||0)+(+a.offsetH||0)),annualUsed=D2(annualH/HPD);
   return {att:t.hasDays?`應出勤 ${t.sched} 天／實際 ${t.worked} 天`:'—',abs:abs.join('、')||'無',
     personal:(Number.isFinite(l.personalHours)&&Number.isFinite(l.familyHours)&&l.personalHours+l.familyHours>0
@@ -4662,6 +4669,43 @@ function renderCloud(){const on=!!cloud.user;
 const ABS_PART={typhoon:'天災延誤（不計遲到）',personal:'事假',sick:'病假',annual:'特休',family:'家庭照顧假',carePersonal:'照顧家人事假',protectedSick:'不扣全勤病假（安胎／未滿3月流產未請產假）',menstrual:'生理假',late:'維持遲到早退'};
 const ABS_FULL={typhoon:'颱風假（天災停止上班）',personal:'事假',sick:'病假',annual:'特休',family:'家庭照顧假',carePersonal:'照顧家人事假',protectedSick:'不扣全勤病假（安胎／未滿3月流產未請產假）',menstrual:'生理假',paidLeave:'婚喪公假',off:'公司休假（照給）',holiday:'國定假日／補假',absent:'曠職',notScheduled:'非排班日（不計）'};
 const ABS_ANNUAL_QUICK_MAX=120;
+const LATE_WAIVER='lateWaiver', LATE_WAIVER_LABEL='主管核定不扣薪';
+// This decision belongs to attendance, not to the leave type lists or leave ledger.
+function lateWaiverMinutes(e,r,date,ym){
+  if(!exactAbsDate(date)||!date.startsWith(ym+'-')||!annualReserveDays(e,ym)||pd(e.hire)==null||!calEmployed(e,date)||
+     !annualShiftHours(e,date)||holidaySet().has(date)||typhoonSet().has(date)||electionDay26(date))return null;
+  const dayRows=(r.days||[]).filter(d=>normDate(d.date)===date);
+  if(dayRows.length>1||dayRows.length&&!leaveDayHasWork(r,date)||dayRows.some(d=>d.leaveDesk||d.status&&d.status!=='work'||d.kind&&d.kind!=='work'||d.abnormal)||
+     (r.annualEvents||[]).some(d=>normDate(d.date)===date))return null;
+  if(ym.startsWith('2027-')&&(calendarPlanIssues(e,calendarPlan(e),ym).length||employeeHolidaySet(e,ym).has(date)||dayRows.length!==1))return null;
+  const rows=(r.lateEvents||[]).filter(x=>x.date===date);
+  if(!rows.length||rows.some(x=>![x.late,x.early].every(n=>n==null||Number.isSafeInteger(+n)&&+n>=0)))return null;
+  const late=rows.reduce((sum,x)=>sum+(+x.late||0),0),early=rows.reduce((sum,x)=>sum+(+x.early||0),0);
+  const min=late+early;
+  return min>0&&min<=ABS_ANNUAL_QUICK_MAX&&min<=annualShiftHours(e,date)*60?{late,early,min}:null;
+}
+function lateWaiverValid(e,r,date,x,ym=date.slice(0,7)){
+  const m=lateWaiverMinutes(e,r,date,ym);
+  return !!m&&x.min===m.min&&x.late===m.late&&x.early===m.early&&x.hours===0&&x.waiverSig===absenceManualSig(e,r,date,m.late,m.early,LATE_WAIVER);
+}
+function staleLateWaiverDates(e,r,ym){
+  return r.confirmed?[]:Object.entries(r.absChoice||{}).filter(([date,x])=>x?.type===LATE_WAIVER&&!lateWaiverValid(e,r,date,x,ym)).map(([date])=>date);
+}
+function setLateWaiver(eid,date){
+  const e=emp(eid),ym=curYM(),r=e&&peekRec(eid,ym);
+  const m=r&&!r.confirmed&&lateWaiverMinutes(e,r,date,ym);
+  if(!m||r.absChoice?.[date]||absenceQuickAnnualAvailable(e,r,date)+1e-6>=m.min){toast('只有鎖血擋住特休抵充的正常工作日，才可逐筆核定免扣薪。');return refreshAbs();}
+  if(!confirm(date+' '+e.name+'，遲到早退共 '+m.min+' 分鐘。確認這一筆不扣薪、不抵特休？出勤紀錄保留，全勤及其他請假照原規則。'))return refreshAbs();
+  r.absChoice[date]={type:LATE_WAIVER,hours:0,...m,waiverSig:absenceManualSig(e,r,date,m.late,m.early,LATE_WAIVER)};
+  addLog('主管核定遲到早退不扣薪',date+'；遲到 '+m.late+' 分、早退 '+m.early+' 分；未抵特休',ym,eid);
+  save();refreshAbs();
+}
+function clearStaleLateWaiver(eid,date){
+  const e=emp(eid),ym=curYM(),r=e&&peekRec(eid,ym);
+  if(!r||!staleLateWaiverDates(e,r,ym).includes(date))return;
+  delete r.absChoice[date];
+  addLog('撤回失效的遲到早退免扣薪',date,ym,eid);save();refreshAbs();
+}
 // Employee settings and names stay in the local payroll vault, not in the application code.
 function annualReserveDays(e,ym){
   const z=e?.annualReserve;
@@ -4726,10 +4770,10 @@ function absencePendingManual(e,r){return r.confirmed?[]:absenceItems(e,r).filte
 function effectiveAbsChoices(e,r){
   const choices=r.absChoice||{};
   if(!Object.keys(choices).length||r.confirmed)return choices;
-  const pending=new Set([...absencePendingManual(e,r).map(x=>x.date),...staleBatchAnnualDates(e,r)]);
+  const pending=new Set([...absencePendingManual(e,r).map(x=>x.date),...staleBatchAnnualDates(e,r),...staleLateWaiverDates(e,r)]);
   return pending.size||isHourly(e)?Object.fromEntries(Object.entries(choices).filter(([date,x])=>!pending.has(date)&&!(isHourly(e)&&x?.type==='annual'))):choices;
 }
-function absUnresolved(e,r){return absenceItems(e,r).filter(x=>!x.choice||(!r.confirmed&&x.needsManual&&!x.manualOK));}
+function absUnresolved(e,r){return absenceItems(e,r).filter(x=>!x.choice||(!r.confirmed&&x.needsManual&&!x.manualOK&&x.choice!==LATE_WAIVER));}
 function absenceQuickAnnualAvailable(e,r,date){
   const t=pd(date),old=r.absChoice;
   const shift=annualShiftHours(e,date);
@@ -4833,37 +4877,40 @@ function openAbs(auto,mode='manual',employeeId=null){const ym=curYM();let n=0;
   const selected=employeeId===null?null:emp(employeeId);
   if(employeeId!==null&&!selected)return;
   const quick=mode==='annual';
-  const rows=(selected?[selected]:state.employees).map(e=>{const r=mrec(e.id,ym),stale=quick?staleBatchAnnualDates(e,r,ym):[],items=absenceItems(e,r).filter(x=>absenceRoute(x)===mode&&!stale.includes(x.date));
+  const rows=(selected?[selected]:state.employees).map(e=>{const r=mrec(e.id,ym),stale=quick?staleBatchAnnualDates(e,r,ym):[],staleWaiver=staleLateWaiverDates(e,r,ym),items=absenceItems(e,r).filter(x=>absenceRoute(x)===mode&&!stale.includes(x.date)&&!staleWaiver.includes(x.date));
     const invalid=stale.map(date=>{n++;return '<tr><td>'+esc(e.name)+'</td><td>'+esc(date)+'</td><td colspan="2">出勤或假別有異動，抵充待重新核對</td><td><button class="btn ghost tiny" onclick="'+esc('clearStaleBatchAnnual('+[e.id,date].map(x=>JSON.stringify(x)).join(',')+')')+'">撤回失效抵充</button></td></tr>';}).join('');
-    if(stale.length&&!items.length)return invalid;if(!items.length)return '';
+    const invalidWaivers=quick?staleWaiver.map(date=>{n++;return '<tr><td>'+esc(e.name)+'</td><td>'+esc(date)+'</td><td colspan="2">出勤、班表或假別已變更，免扣薪核定失效</td><td><button class="btn ghost tiny" onclick="'+esc('clearStaleLateWaiver('+[e.id,date].map(x=>JSON.stringify(x)).join(',')+')')+'">撤回失效核定</button></td></tr>';}).join(''):'';
+    if(!items.length)return invalid+invalidWaivers;
     const lock=r.confirmed,dis=lock?' disabled':'';
-    return invalid+items.map((x,i)=>{const pending=!lock&&(!x.choice||(x.needsManual&&!x.manualOK));if(pending)n++;
+    return invalid+invalidWaivers+items.map((x,i)=>{const pending=!lock&&(!x.choice||(x.needsManual&&!x.manualOK));if(pending)n++;
       const opts=x.kind==='part'?ABS_PART:ABS_FULL;
       const action=x.needsManual&&!lock?'reviewAbs':'setAbs';
       const optsMarkup=Object.entries(opts).filter(([k])=>lock||!isHourly(e)||k!=='annual').map(([k,t])=>`<option value="${k}"${k===x.choice&&(!x.needsManual||lock||x.manualOK)?' selected':''}>${t}</option>`).join('');
       const doQuick=v=>'setAbs('+[e.id,'part',x.date,-1,v].map(v=>JSON.stringify(v)).join(',')+')';
       const quickBtn=(v,label,style)=>`<button class="btn ${style} tiny" onclick="${esc(doQuick(v))}">${label}</button>`;
       const reserve=reserveForCurrentDraft(e,r,ym),reserveHeld=reserve&&x.kind==='part'&&(!x.choice||x.choice==='annual')&&absenceQuickAnnualAvailable(e,r,x.date)+1e-6<x.min;
-      const quickActions=x.choice?`<span class="pill ok">${esc(x.choice==='annual'?'已核定特休':ABS_PART[x.choice]||'已處理')}</span>${lock?'':' '+quickBtn('','撤回','ghost')}`:
-        lock?'已確認，不可修改':(isHourly(e)||reserveHeld?'':quickBtn('annual','核定特休','primary')+' ')+quickBtn('late','維持遲到早退','ghost');
+      const quickActions=x.choice?`<span class="pill ok">${esc(x.choice==='annual'?'已核定特休':x.choice===LATE_WAIVER?LATE_WAIVER_LABEL:ABS_PART[x.choice]||'已處理')}</span>${lock?'':' '+quickBtn('','撤回','ghost')}`:
+        lock?'已確認，不可修改':(isHourly(e)||reserveHeld?'':quickBtn('annual','核定特休','primary')+' ')+quickBtn('late','維持遲到早退','ghost')+(reserveHeld&&lateWaiverMinutes(e,r,x.date,ym)?
+          ` <button class="btn ghost tiny" onclick="${esc('setLateWaiver('+[e.id,x.date].map(v=>JSON.stringify(v)).join(',')+')')}">${LATE_WAIVER_LABEL}</button>`:'');
       const sel=quick?quickActions:`<select${dis} onchange="${action}('${e.id}','${x.kind}','${x.date}',${x.idx??-1},this.value)"><option value="">${x.needsManual?'— 選擇人工審批結果 —':'— 請選擇 —'}</option>${optsMarkup}</select>${x.needsManual&&!lock?`<br><span class="pill ${x.manualOK?'ok':'warn'}">${x.manualOK?'已人工審批':'待人工審批'}</span>`:''}`;
       const what=x.kind==='part'?`遲到 ${x.late} 分、早退 ${x.early} 分（共 ${x.min} 分）`:'整天未打卡';
-      const hrs=x.kind==='part'&&x.choice&&x.choice!=='late'&&(!x.needsManual||lock||x.manualOK)?`${Math.round(x.hours*60)} 分鐘`:(x.kind==='part'?`<span style="color:var(--muted)">若請假計 ${x.min} 分鐘</span>`:'');
+      const hrs=x.choice===LATE_WAIVER?'不扣薪、不抵特休（非請假）':x.kind==='part'&&x.choice&&x.choice!=='late'&&(!x.needsManual||lock||x.manualOK)?`${Math.round(x.hours*60)} 分鐘`:(x.kind==='part'?`<span style="color:var(--muted)">若請假計 ${x.min} 分鐘</span>`:'');
       return `<tr style="${pending?'background:#fff4e5':''}"><td>${esc(e.name)}${quick&&i===0?quickAnnualExceptionButton(e,r):''}</td><td style="white-space:nowrap">${esc(x.date.slice(5))}（${esc(wkOf(x.date))}）</td><td>${what}</td><td>${sel}${reserveHeld?'<br><small>保留 '+reserve+' 天供員工自行安排，本筆不能直接抵充。</small>':''}</td><td>${hrs}</td></tr>`;}).join('');}).join('');
   if(auto&&!n)return;
   absenceMode=mode;absenceEmployeeId=employeeId;
   $('absBatchAnnual').hidden=!quick||!!selected;
-  $('absTitle').textContent=(selected?selected.name+'｜':'')+(quick?'120 分鐘內特休核定':'缺勤人工審批');
+  $('absTitle').textContent=(selected?selected.name+'｜':'')+(quick?'120 分鐘內出勤處理':'缺勤人工審批');
   $('absHelp').textContent=selected?(quick?'只顯示此員工單日 1～120 分鐘的缺勤，請按實際分鐘逐筆核定。全員批次請到「出勤上傳」。':'只顯示此員工單日超過 120 分鐘或整天未打卡的紀錄；請逐日審批。'):quick?'計時員工依實際打卡計薪，不列入批次抵特休。其他員工單日 1～120 分鐘，可按「本月直接抵特休」一次依已簽授權辦理，不用逐筆確認或另送假單。有例外請先排除；按實際分鐘，不進位。':'單日超過 120 分鐘或整天未打卡才列在這裡。請逐筆審批；不先扣任何特休。';
   const empty=quick?'本月沒有 120 分鐘內的缺勤':'本月沒有超過 120 分鐘的缺勤或整天未打卡';
   $('absBody').innerHTML=rows||'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:18px">'+empty+'</td></tr>';
-  $('absSummary').innerHTML=n?`<b style="color:var(--neg)">還有 ${n} 筆待選擇</b>　選定請假別後，該日的遲到早退不再另外扣薪或扣全勤，改依假別計算。`:'<span class="pill ok">全部已處理</span>';
+  $('absSummary').innerHTML=n?`<b style="color:var(--neg)">還有 ${n} 筆待選擇</b>　${quick?'鎖血擋住抵充時，可逐筆核定不扣薪（不抵特休、非請假；全勤照原規則）。':'選定請假別後，該日依假別計算。'}`:'<span class="pill ok">全部已處理</span>';
   $('absModal').classList.add('on');}
 function closeAbs(){absenceEmployeeId=null;$('absModal').classList.remove('on');if(activeView()==='workbench')workbenchRefocus();else renderActive();}
 function reviewAbs(eid,kind,date,idx,v){return setAbs(eid,kind,date,idx,v,true);}
-function setAbs(eid,kind,date,idx,v,manual){const r=mrec(eid);if(r.confirmed)return;
+function setAbs(eid,kind,date,idx,v,manual){const r=mrec(eid);if(r.confirmed||v===LATE_WAIVER)return;
   if(v==='annual'&&isHourly(emp(eid))){toast('計時員工的缺勤不抵特休；正式特休請走請假登記。');return refreshAbs();}
-  if(r.days.some(d=>d.leaveDesk===true&&leaveDeskDayKey(d.date)===leaveDeskDayKey(date))){toast('該日已有請假登記，請先到出勤日曆核對。');return refreshAbs();}
+  if((v||r.absChoice?.[date]?.type!==LATE_WAIVER)&&r.days.some(d=>d.leaveDesk===true&&leaveDeskDayKey(d.date)===leaveDeskDayKey(date))){toast('該日已有請假登記，請先到出勤日曆核對。');return refreshAbs();}
+  const wasWaiver=r.absChoice?.[date]?.type===LATE_WAIVER;
   let minutes=0,reviewed=false;
   if(kind==='part'){const e=emp(eid),row=e&&absenceItems(e,r).find(x=>x.kind==='part'&&x.date===date),actual=row?.min;
     if(!Number.isSafeInteger(actual)||actual<=0||v&&!Object.hasOwn(ABS_PART,v)){toast('缺勤分鐘或假別已變更，請重新核對。');return refreshAbs();}
@@ -4876,11 +4923,11 @@ function setAbs(eid,kind,date,idx,v,manual){const r=mrec(eid);if(r.confirmed)ret
     minutes=actual;reviewed=!!v&&row.needsManual;
     r.absChoice=r.absChoice||{};if(!v)delete r.absChoice[date];else r.absChoice[date]={type:v,hours:v==='late'?0:actual/60,min:actual,...(reviewed?{manualSig:absenceManualSig(e,r,date,row.late,row.early,v)}:{})};}
   else{const d=r.days[idx];if(!d)return;d.status=v||'pending';}
-  addLog(reviewed?'缺勤人工審批':kind==='part'&&v==='annual'?'直接核定特休（已確認本人同意）':'缺勤處理',date+(minutes?'（'+minutes+' 分鐘）':'')+' → '+(v?(kind==='part'?ABS_PART[v]:ABS_FULL[v]):'未選'),curYM(),eid);save();refreshAbs();}
+  addLog(kind==='part'&&!v&&wasWaiver?'撤回遲到早退免扣薪':reviewed?'缺勤人工審批':kind==='part'&&v==='annual'?'直接核定特休（已確認本人同意）':'缺勤處理',date+(minutes?'（'+minutes+' 分鐘）':'')+' → '+(v?(kind==='part'?ABS_PART[v]:ABS_FULL[v]):'未選'),curYM(),eid);save();refreshAbs();}
 function absBtnText(){
   const counts={annual:0,manual:0};
-  state.employees.forEach(e=>{const r=peekRec(e.id,curYM());if(r&&!r.confirmed){for(const x of absUnresolved(e,r))counts[absenceRoute(x)]++;counts.annual+=staleBatchAnnualDates(e,r,curYM()).length;}});
-  for(const [id,mode,label] of [['absAnnualBtn','annual','120 分鐘內特休核定'],['absBtn','manual','缺勤人工審批']]){
+  state.employees.forEach(e=>{const r=peekRec(e.id,curYM());if(r&&!r.confirmed){for(const x of absUnresolved(e,r))counts[absenceRoute(x)]++;counts.annual+=staleBatchAnnualDates(e,r,curYM()).length+staleLateWaiverDates(e,r,curYM()).length;}});
+  for(const [id,mode,label] of [['absAnnualBtn','annual','120 分鐘內出勤處理'],['absBtn','manual','缺勤人工審批']]){
     const b=$(id),n=counts[mode];if(b){b.textContent=n?`${label}（${n} 筆待處理）`:label;b.className='btn sm '+(n?'primary':'ghost');}
   }
 }
@@ -4900,7 +4947,7 @@ function exportExcel(){if(!payrollReadyForOutput())return;
   const rows=[[wm+'薪資（已確認核算）'],head];const tot=new Array(head.length).fill(0);
   roster.forEach(({e},ix)=>{const c=CS[ix];
     const at=c.attend||{},ab=c.absence||{},d=payrollSlipDates(peekRec(e.id,ym),ym),who=payrollIdentity(e,c);
-    const r=[who.name,who.role,c.payType==='hourly'?'計時':'月薪',...EARN.map(l=>val(c.earnings,l)),...cE.map(l=>val(c.earnings,l)),c.gross,...DED.map(l=>val(c.deducts,l)),...cD.map(l=>val(c.deducts,l)),c.totalDed,c.net,c.pensionEr||0,c.annualLeft,at.sched||0,at.worked||0,c.payType==='hourly'?(at.regH||0):'',D2(c.ot.hours),ab.total||0,c.late.totalMin,D2((c.leave.personal||0)+(c.leave.family||0)),D2(c.leave.sick||0),attSum(c).annualUsed,'✓已確認',d.planned||(d.legacy?'未記錄（舊快照）':'未記錄'),d.actual||'未記錄'];
+    const r=[who.name,who.role,c.payType==='hourly'?'計時':'月薪',...EARN.map(l=>val(c.earnings,l)),...cE.map(l=>val(c.earnings,l)),c.gross,...DED.map(l=>val(c.deducts,l)),...cD.map(l=>val(c.deducts,l)),c.totalDed,c.net,c.pensionEr||0,c.annualLeft,at.sched||0,at.worked||0,c.payType==='hourly'?(at.regH||0):'',D2(c.ot.hours),ab.total||0,(c.late.totalMin||0)+(c.late.waivedMin||0),D2((c.leave.personal||0)+(c.leave.family||0)),D2(c.leave.sick||0),attSum(c).annualUsed,'✓已確認',d.planned||(d.legacy?'未記錄（舊快照）':'未記錄'),d.actual||'未記錄'];
     rows.push(r);r.forEach((v,i)=>{if(i>=3&&typeof v==='number')tot[i]+=v;});});
   const sumUpto=head.indexOf('雇主勞退提繳');rows.push(head.map((h,i)=>i===0?'總計':(i>=3&&i<=sumUpto)?Math.round(tot[i]):''));
   dl(new Blob([buildXlsx('薪資總表',rows)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'百宏薪資總表_'+pTag()+'.xlsx');
