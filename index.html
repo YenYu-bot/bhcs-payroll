@@ -5419,7 +5419,6 @@ function exportWord(){if(!payrollReadyForOutput())return;
     +'.grid td{border:0.5pt solid #b9c4c9;padding:5px 10px} .grid .th td{background:#e3f0f2;font-weight:bold;color:#0a505c}'
     +'.r{text-align:right} .red{color:#c0392b} .dl{border-left:1.5pt solid #16232e!important}'
     +'.sum td{background:#f2f5f6;font-weight:bold} .net .netlbl{background:#16232e;color:#fff;font-weight:bold;letter-spacing:3px} .net .netval{background:#f2f5f6;font-size:16pt;font-weight:bold;color:#157347}'
-<script src="payroll-reports/month-differences.js"></script>
     +'.meta{font-size:8.5pt;color:#666;background:#fafbfb} .att td{font-size:9.5pt;background:#f2f8f9;line-height:1.7} .hd{font-size:8pt;color:#777}.slip-detail{margin:8pt 0;font-size:9pt}.slip-detail caption{text-align:left;font-weight:bold}.slip-detail th,.slip-detail td{border:0.5pt solid #b9c4c9;text-align:left;padding:3pt 5pt}.slip-detail th{background:#e3f0f2}.slip-detail tr{page-break-inside:avoid}.slip-detail p{margin:3pt 0}</style></head><body>'+slips+'</body></html>';
   dl(new Blob([html],{type:'application/msword'}),'百宏薪資單_'+pTag()+'.doc');toast('已匯出 Word 薪資單');}
 
