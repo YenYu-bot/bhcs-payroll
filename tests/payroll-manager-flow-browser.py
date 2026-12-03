@@ -89,25 +89,23 @@ def check(page,tmp,url):
     page.evaluate("runLeaveCloseCheck('2026-11',async()=>({pending:0,needsProof:0,approved:1,unknown:0}))")
     assert not page.evaluate("setConfirm('syn7',true)")
     assert not page.evaluate('payrollReadyForOutput(false)')
-    # A punch correction can leave a separately recorded late/early entry unchanged.
-    # The calendar must show the date and jump to the detail, without silently altering the entry.
+    # A regular single-shift correction recalculates minutes and revokes the old disposition.
     nav('workbench')
     employee=page.locator('#wbList article').filter(has_text='合成老師03')
     employee.get_by_role('button',name='出勤日曆',exact=True).click()
-    corrected=page.locator('#detWrap tr').filter(has_text='11-18').locator('input[type=time]').first
+    row=page.locator('#detWrap tr').filter(has_text='11-18')
+    corrected=row.locator('input[type=time]').first
     corrected.fill('09:00')
     corrected.press('Tab')
-    warning=page.locator('#detWrap').get_by_role('status').filter(has_text='打卡已更正')
-    expect(warning).to_contain_text('2026-11-18')
-    assert page.evaluate("compute(emp('syn3'),'2026-11').late.totalMin")==20
-    warning.get_by_role('button',name='查看遲到／早退明細').click()
-    expect(page.locator('#detTitle')).to_contain_text('遲到')
-    page.locator('#detModal').get_by_role('button',name='完成').click()
-    employee.get_by_role('button',name='出勤日曆',exact=True).click()
+    assert page.evaluate("compute(emp('syn3'),'2026-11').late.totalMin")==0
     corrected.fill('09:20')
     corrected.press('Tab')
-    expect(warning).to_have_count(0)
+    assert page.evaluate("!mrec('syn3','2026-11').absChoice['2026-11-18']")
+    assert page.evaluate("compute(emp('syn3'),'2026-11').settlementBlocked")
     page.locator('#detModal').get_by_role('button',name='完成').click()
+    employee.locator('button[data-wb-act=absenceAnnual]').first.click()
+    page.locator('#absBody tr').filter(has_text='合成老師03').get_by_role('button',name='維持遲到早退').click()
+    page.locator('#absModal').get_by_role('button',name='完成').click()
     nav('slip')
     page.evaluate("runLeaveCloseCheck('2026-11',async()=>({pending:0,needsProof:0,approved:0,unknown:0}))")
     for i in range(1,N+1):
@@ -123,7 +121,7 @@ def check(page,tmp,url):
             else: break
         card.get_by_role('button',name='確認',exact=True).click()
         expect(card).to_contain_text('已確認核算')
-    for idx,day,amount,kind in [(1,'2026-11-16','40 分鐘','特休'),(2,'2026-11-17','2 小時 1 分鐘','事假'),(5,'2026-11-20','8 小時','病假')]:
+    for idx,day,amount,kind in [(1,'2026-11-16','40 分鐘','特休'),(2,'2026-11-17','2 小時 1 分鐘','事假'),(5,'2026-11-20','1 天','病假')]:
         page.locator('#slipEmployee').select_option(f'syn{idx}')
         card=slip(f'合成老師{idx:02}')
         table=card.get_by_role('table',name='請假逐日明細')
@@ -141,9 +139,9 @@ def check(page,tmp,url):
       return [c.net,c.late.totalMin,c.leave.sickHours,c.deducts.find(d=>d[0]==='遲到/早退扣薪')[1]];
     })""")
     assert totals[0]==[36000,0,0,0],totals
-    assert totals[1]==[35697,0,0,0],totals
+    assert totals[1]==[35698,0,0,0],totals
     assert totals[2]==[35950,20,0,50],totals
-    assert totals[3]==[35952,19,0,48],totals
+    assert totals[3]==[35953,19,0,47],totals
     assert totals[4]==[35400,0,8,0],totals
     assert totals[5]==[18370,30,0,0],totals
     assert totals[6]==[36650,0,0,0],totals
@@ -159,7 +157,7 @@ def check(page,tmp,url):
     path=tmp/'synthetic.doc'
     w.value.save_as(path)
     doc=path.read_text()
-    assert '<caption>請假逐日明細</caption>' in doc and '<td>2026-11-20</td><td>病假</td><td>8 小時</td>' in doc
+    assert '<caption>請假逐日明細</caption>' in doc and '<td>2026-11-20</td><td>病假</td><td>1 天</td>' in doc
     assert '<caption>遲到／早退逐日明細</caption>' in doc and '已按特休處理' in doc
     assert doc.count('class="slip"')==N and '早退 8 分鐘' in doc and '病假</b>：1 天（8 小時）' in doc
     with page.expect_download() as x: page.get_by_role('button',name='正式 Excel 總表').click()

@@ -40,6 +40,17 @@ def check(browser,url,width):
         row=page.locator('#absBody tr').filter(has_text='測試甲')
         expect(row).to_contain_text('保留 7 天')
         expect(row.get_by_role('button',name='核定特休',exact=True)).to_have_count(0)
+        row.get_by_role('button',name='主管核定不扣薪').click()
+        expect(row).to_contain_text('不扣薪、不抵特休（非請假）')
+        page.wait_for_function('!persistence.pending && !persistence.error')
+        page.reload();page.evaluate('async()=>{await storageReady}')
+        assert page.evaluate("compute(emp('syn'),'2026-11').late.waivedMin")==30
+        assert page.evaluate("compute(emp('syn'),'2026-11').late.deduct")==0
+        assert page.evaluate("compute(emp('syn'),'2026-11').leave.annualH")==0
+        assert page.evaluate("lateSlipNotes(compute(emp('syn'),'2026-11')).join(' ').includes('2026-11-04 遲到 30 分鐘')")
+        nav.locator('[data-v=att]').click()
+        page.locator('#absAnnualBtn').click()
+        row.get_by_role('button',name='撤回',exact=True).click()
         row.get_by_role('button',name='維持遲到早退').click()
         page.locator('#absModal').get_by_role('button',name='完成').click()
         assert page.evaluate("compute(emp('syn'),'2026-11').annualLeft")==7
