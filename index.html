@@ -195,6 +195,9 @@ table.data input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 
 @media print{.slip-in{border:none!important;background:transparent!important;-webkit-appearance:none;appearance:none;width:auto}}
 .slip-actions{display:flex;align-items:center;gap:10px;padding:8px 22px;background:var(--panel);border-bottom:1px solid var(--line)}
 .slip-actions .grow{flex:1}
+.slip-item-entry{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:9px 14px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+.slip-item-entry button{min-height:44px}
+.slip-item-entry small{color:var(--ink-soft)}
 .slip.done{border-color:var(--pos)}
 .slip.done .slip-actions{background:#eef7f1}
 .cbadge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px}
@@ -629,7 +632,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <button class="btn ghost sm" onclick="printPayroll(true)">🖨 列印內部草稿</button>
     <button class="btn primary sm" onclick="renderSlips()">更新薪資預覽</button>
   </div>
-  <p class="vlead no-print">有獎金或代扣要填，請展開「調整本月獎金與代扣」。接著逐位核對應發、應扣與實發金額。尚未確認時只能預覽或列印內部草稿。本月應核算的薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
+  <p class="vlead no-print">每位員工的薪資單上都能「新增獎金／扣除」。要一次核對多人，可展開「調整本月獎金與代扣」。接著逐位核對應發、應扣與實發金額。尚未確認時只能預覽或列印內部草稿。本月應核算的薪資單全部確認後才可正式輸出；確認只會鎖定核算，不代表已發薪。實際發薪後可逐位登記日期。</p>
   <p class="payroll-print-stop">本頁未開放直接列印薪資單。請先離開列印預覽，再使用「正式列印 / 存 PDF」或「列印內部草稿」。</p>
   <div class="note no-print" id="leaveCloseStatus"></div>
   <div class="stat-row no-print" id="statRow"></div>
@@ -3249,9 +3252,9 @@ function setAtt(id,k,v){const r=mrec(id);if(r.confirmed)return;const n=v===''?0:
 
 /* ---- 明細 modal ---- */
 let det={id:null,kind:null},detLeaveType='';
-const DET={attLeave:{title:'已登記請假明細'},items:{title:'本月其他加減項',key:'items'},day:{title:'應出勤日 / 出勤日曆',key:'days'},ot:{title:'加班明細（手動）',key:'otEvents'},annual:{title:'特休明細',key:'annualEvents'},late:{title:'遲到 / 早退明細',key:'lateEvents'}};
-function openDet(id,kind){det={id,kind};$('detTitle').textContent=DET[kind].title+' · '+emp(id).name+'（'+curYM()+'）';renderDet();$('detModal').classList.add('on');}
-function closeDet(){$('detModal').classList.remove('on');if(activeView()==='leaveDesk'){renderLeaveDesk();$('ldCalendar').focus();}else if(activeView()==='workbench')workbenchRefocus();else if(det.kind==='items'&&activeView()==='slip'){renderSlips();workbenchFocus([...$('adjBody').querySelectorAll('[data-adj-items]')].find(el=>el.dataset.adjItems===det.id));}else renderAtt();}
+const DET={attLeave:{title:'已登記請假明細'},items:{title:'本月獎金與扣除',key:'items'},day:{title:'應出勤日 / 出勤日曆',key:'days'},ot:{title:'加班明細（手動）',key:'otEvents'},annual:{title:'特休明細',key:'annualEvents'},late:{title:'遲到 / 早退明細',key:'lateEvents'}};
+function openDet(id,kind,origin){det={id,kind,origin};$('detTitle').textContent=DET[kind].title+' · '+emp(id).name+'（'+curYM()+'）';renderDet();$('detModal').classList.add('on');if(kind==='items')$('d_name')?.focus();}
+function closeDet(){$('detModal').classList.remove('on');if(activeView()==='leaveDesk'){renderLeaveDesk();$('ldCalendar').focus();}else if(activeView()==='workbench')workbenchRefocus();else if(det.kind==='items'&&activeView()==='slip'){renderSlips();const card=det.origin==='slip',key=card?'payrollItems':'adjItems';const source=card?$('slips'):$('adjBody');workbenchFocus([...source.querySelectorAll(card?'[data-payroll-items]':'[data-adj-items]')].find(el=>el.dataset[key]===det.id));}else renderAtt();}
 function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail();if(det.kind==='day')return renderDay();if(det.kind==='items')return renderItems();
   const e=emp(det.id),m=mrec(e.id),arr=m[DET[det.kind].key],lock=m.confirmed,dis=lock?' disabled':'',hr=hourly(e);
   const typeSel=(v,attr)=>`<select ${attr}${dis}>${Object.entries(OT_T).map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${t}</option>`).join('')}</select>`;
@@ -3406,7 +3409,7 @@ function rmDet(i){const r=mrec(det.id),a=detArr(),d=a[i];if(r.confirmed||!d)retu
   }
   save();renderDet();}
 function addDet(){if(mrec(det.id).confirmed)return;const a=+$('d_a').value||0,arr=detArr();const d=det.kind==='items'?'x':$('d_date').value;if(!d){toast('請選日期');return;}
-  if(det.kind==='items'){const nm=$('d_name').value.trim();if(!nm){toast('請輸入項目名稱');return;}if(!a){toast('請輸入金額');return;}
+  if(det.kind==='items'){const nm=$('d_name').value.trim();if(!nm){toast('請輸入項目名稱');return;}if(!Number.isFinite(a)||a<=0){toast('請填大於 0 的金額，並選擇獎金／加項或扣除／減項。');$('d_a').focus();return;}
     arr.push({name:nm,type:$('d_type').value,amount:a,note:$('d_note').value.trim()});addLog('新增本月加減項',nm+' '+($('d_type').value==='add'?'+':'-')+N(a),curYM(),det.id);save();return renderDet();}
   if(['ot','annual','late'].includes(det.kind)&&mrec(det.id).days.some(x=>x.leaveDesk===true&&leaveDeskDayKey(x.date)===d)){toast('該日已登記請假，請先核對是否重複。');return;}
   if(det.kind==='day'){if(arr.some(x=>x.leaveDesk===true&&leaveDeskDayKey(x.date)===d)){toast('同日已有請假登記，請先核對。');return;}const st=$('d_st').value;arr.push({date:d,wk:wkOf(d),kind:$('d_kind').value,status:st,hours:$('d_a').value===''?null:a,wh:st==='work'&&a?a*60:0,punches:st==='work'?2:0});}
@@ -3594,7 +3597,7 @@ function renderAdj(){
     return `<tr><td>${esc(e.name)}${m.confirmed?' <span class="pill ok">已確認</span>':c.pendingReviews?' <span class="pill gold">待審核 '+c.pendingReviews+'</span>':''}</td>
       <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他獎金" value="${m.otherBonus||''}"${dis} oninput="setAdj('${e.id}','otherBonus',this.value)"></td>
       <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他代扣" value="${m.otherDeduct||''}"${dis} oninput="setAdj('${e.id}','otherDeduct',this.value)"></td>
-      <td class="num"><button class="btn ghost tiny" data-adj-items="${esc(e.id)}" onclick="openDet(this.dataset.adjItems,'items')">${(m.items||[]).length?(m.items.length+' 項 · '+(()=>{const s=m.items.reduce((t,x)=>t+(x.type==='add'?1:-1)*(+x.amount||0),0);return (s>=0?'+':'')+N(s);})()):'新增'} ▸</button></td>
+      <td class="num"><button class="btn ghost tiny" data-adj-items="${esc(e.id)}" onclick="openDet(this.dataset.adjItems,'items','table')">${(m.items||[]).length?(m.items.length+' 項 · '+(()=>{const s=m.items.reduce((t,x)=>t+(x.type==='add'?1:-1)*(+x.amount||0),0);return (s>=0?'+':'')+N(s);})()):'新增'} ▸</button></td>
       <td title="${esc(c.perfectNote)}">${badge}</td><td class="num">${c.annualLeft} 天</td>
       <td class="num">${c.annualPay?N(c.annualPay)+' <span class="pill gold">'+c.payDays+'日</span>':'—'}</td>
       <td class="num" id="net_${e.id}" style="font-weight:700;color:var(--pos)">${N(c.net)}</td></tr>`;}).join('');}
@@ -3887,6 +3890,9 @@ function renderSlips(keepAdjustmentInputs=false){
       ${restLeaveReviewPanel(e,c,r)}
       <div class="slip-top"><div><div class="co">百宏文教機構</div><div class="ttl">薪　資　明　細　表</div></div>
         <div class="who"><div class="nm">${esc(who.name)}</div><div class="pd">${wm}薪資　${esc(who.role)}<br>${esc(payrollDatesLabel(dates))}</div></div></div>
+      <div class="slip-item-entry no-print">
+        ${c.locked?'<small>這張薪資單已確認，獎金及扣除已鎖定。</small>':`<button type="button" class="btn ghost sm" data-payroll-items="${esc(e.id)}" onclick="openDet(this.dataset.payrollItems,'items','slip')">＋ 新增獎金／扣除</button><small>只調整這位員工的本月草稿。</small>`}
+      </div>
       <div class="slip-body">
         <div class="col earn"><h4>應發項目</h4>${earn}<div class="li sum"><span class="lb">應發合計</span><span class="v">${N(c.gross)}</span></div></div>
         <div class="col ded"><h4>應扣項目</h4>${ded}<div class="li sum"><span class="lb" style="color:var(--ink)">應扣合計</span><span class="v">${c.totalDed?'-':''}${N(c.totalDed)}</span></div></div></div>
@@ -4314,9 +4320,9 @@ function renderItems(){const e=emp(det.id),m=mrec(e.id),arr=m.items,lock=m.confi
     <td>${lock?'':`<button class="btn danger tiny" onclick="rmDet(${i})">刪</button>`}</td></tr>`).join('');
   $('detWrap').innerHTML=itemDatalist()+(arr.length?`<table class="late-tbl"><thead><tr><th>項目</th><th>加/減</th><th>金額</th><th>備註</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     :'<p style="color:var(--muted);font-size:13px;text-align:center;padding:16px 0">本月尚無其他加減項。每月固定的項目請到員工設定的「固定加減項」。</p>');
-  $('detAdd').innerHTML=lock?'':`<div class="f" style="min-width:150px"><label>項目</label><input id="d_name" list="itemNames" placeholder="例：招生獎金"></div>
-    <div class="f"><label>加/減</label><select id="d_type"><option value="add">加項</option><option value="ded">減項</option></select></div>
-    <div class="f" style="width:110px"><label>金額</label><input id="d_a" class="num" type="number"></div>
+  $('detAdd').innerHTML=lock?'':`<div class="f" style="min-width:150px"><label for="d_name">項目名稱</label><input id="d_name" list="itemNames" placeholder="例：招生獎金、餐費扣除"></div>
+    <div class="f"><label for="d_type">類別</label><select id="d_type"><option value="add">獎金／加項</option><option value="ded">扣除／減項</option></select></div>
+    <div class="f" style="width:110px"><label for="d_a">金額（元）</label><input id="d_a" class="num" type="number" min="0.01" step="any"></div>
     <div class="f" style="min-width:140px"><label>備註</label><input id="d_note"></div><button class="btn primary sm" onclick="addDet()">加入</button>`;
   $('detAdd').style.display=lock?'none':'flex';
   const add=arr.filter(x=>x.type==='add').reduce((s,x)=>s+(+x.amount||0),0),ded=arr.filter(x=>x.type!=='add').reduce((s,x)=>s+(+x.amount||0),0);
