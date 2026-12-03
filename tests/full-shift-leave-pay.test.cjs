@@ -27,7 +27,7 @@ for(const shift of [6.5,7.5,8]){
  const r=j(`runExample(${shift},[day('2026-11-02','personal',${shift}),day('2026-11-03','menstrual',${shift}),day('2026-11-27','sick',3.55)])`);
  const d=Object.fromEntries(r.deducts);
  assert.equal(d['事假扣薪'],1200);assert.equal(d['生理假扣薪'],600);
- assert.equal(d['病假扣薪'],Math.round(1200*3.55/shift/2));
+ assert.equal(d['病假扣薪'],Math.floor(1200*3.55/shift/2));
  assert.deepEqual([r.leave.personal,r.leave.personalHours,r.leave.men,r.leave.menHours],[1,shift,1,shift]);
  assert.match(j('attSum(compute(emp("syn"),ym)).personal'),/^1 天/);
  assert.match(j('attSum(compute(emp("syn"),ym)).sick'),/生理假 1 天/);

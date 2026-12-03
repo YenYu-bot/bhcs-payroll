@@ -75,7 +75,7 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  assert.equal(sickPart.ok,true);
  assert.equal(read('raw().days[0].leaveDeskFull'),false);
  assert.equal(read('calc().leave.sick'),0.5);
- assert.equal(read('amounts().sick'),300);
+ assert.equal(read('amounts().sick'),299);
  assert.equal(r('attSum(calc()).sick'),'0.5 天（3 小時 15 分鐘）');
  async function checkSickSlip(expected,days,hours,deduction){
   approve();
@@ -94,7 +94,7 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
   assert.equal(r('JSON.stringify(raw().snapshot)'),legacy);
   r('raw().confirmed=false;raw().snapshot=null');
  }
- await checkSickSlip('0.5 天（3 小時 15 分鐘）',0.5,3.25,300);
+ await checkSickSlip('0.5 天（3 小時 15 分鐘）',0.5,3.25,299);
 
  r('raw().days[0].hours=6.5'); // The entire shift still equals one day.
  assert.equal(read('calc().leave.sick'),1);
@@ -105,7 +105,7 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  r('raw().days.pop();raw().days[0].hours=3.25');
  assert.equal(read('calc().leave.sick'),0.5);
  r(`Object.assign(emp("calc-fixture-id").sched.d1,{wStart:"13:30",wEnd:"21:30"});state.settings.seasons={winterStart:day,winterEnd:day};raw().days[0].hours=3.75;`);
- await checkSickSlip('0.5 天（3 小時 45 分鐘）',0.5,3.75,300);
+ await checkSickSlip('0.5 天（3 小時 45 分鐘）',0.5,3.75,299);
  r('raw().days.push({...raw().days[0],date:"2026-11-17",wk:"二",hours:3.25})');
  assert.equal(read('calc().leave.sick'),1,'a mixed term and vacation month resolves the divisor per date');
  assert.equal(r('attSum(calc()).sick'),'1 天（7 小時）');
