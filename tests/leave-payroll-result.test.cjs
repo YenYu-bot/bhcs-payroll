@@ -119,8 +119,8 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
  approve();
  r('setReview("calc-fixture-id","attend","ok")');
  assert.equal(r('setConfirm("calc-fixture-id",true)'),true,JSON.stringify(read("[calc().leavePayrollBlocks,amounts().pending,leaveCloseBlock(ym)]")));
- const expectedLate=['平日遲到／早退本月合計 19 分鐘（遲到 10 分鐘、早退 9 分鐘）',
-   '逐日：2026-11-16 遲到 10 分鐘、早退 4 分鐘；2026-11-18 早退 5 分鐘'];
+ const expectedLate=['平日列入計薪規則的遲到／早退合計 19 分鐘（遲到 10 分鐘、早退 9 分鐘）',
+   '<td>2026-11-16</td><td>10 分鐘</td><td>4 分鐘</td>','<td>2026-11-18</td><td>—</td><td>5 分鐘</td>'];
  const freeze=r('JSON.stringify(raw().snapshot)');
  r('raw().lateEvents=[];sickDownloads=[];renderSlips();exportWord()');
  const lateWord=await r('sickDownloads[0]').text();
@@ -129,6 +129,28 @@ const amounts=()=>{const c=calc();return {net:c.net,gross:c.gross,attendance:c.e
   assert.ok(lateWord.includes(line));
  }
  assert.equal(r('JSON.stringify(raw().snapshot)'),freeze);
+ assert.match(r('slipAttendanceTables({late:{totalMin:20},locked:true})'),/日期未記錄.*未拆分 20 分鐘.*舊薪資單未保存完整逐日資料/);
+ r(`setup();const doc=mrec("calc-fixture-id",ym);
+ doc.days=[
+   {date:"2026-11-16",wk:"一",status:"work",kind:"work",hours:7,in:"09:20",out:"17:00",source:"PRIVATE_TEST"},
+   {date:"2026-11-17",wk:"二",status:"protectedSick",kind:"work",hours:1,reason:"PRIVATE_TEST"},
+   {date:"2026-11-18",wk:"三",status:"sick",kind:"work",hours:2,leaveDesk:true,photo:"PRIVATE_TEST"}
+ ];
+ doc.absChoice={"2026-11-16":{type:"annual",min:20,hours:20/60}};
+ doc.annualEvents=[{date:"2026-11-19",hours:0.75}];
+ doc.att.personal=1;
+ doc.lateEvents=[{date:"2026-11-16",late:20,early:0}];`);
+ const detailTable=r('slipAttendanceTables(calc())');
+ assert.match(detailTable,/<td>2026-11-16<\/td><td>20 分鐘<\/td><td>—<\/td><td>已按特休處理/);
+ assert.match(detailTable,/<td>2026-11-16<\/td><td>特休<\/td><td>20 分鐘<\/td><td>缺勤核定/);
+ assert.match(detailTable,/<td>2026-11-17<\/td><td>受保護病假<\/td><td>1 小時/);
+ assert.match(detailTable,/<td>2026-11-18<\/td><td>病假<\/td><td>2 小時/);
+ assert.match(detailTable,/<td>2026-11-19<\/td><td>特休<\/td><td>45 分鐘/);
+ assert.match(detailTable,/<td>日期未記錄<\/td><td>事假<\/td><td>1 小時/);
+ assert.doesNotMatch(detailTable,/PRIVATE_TEST|安胎|流產/);
+ r('raw().snapshot=calc();raw().confirmed=true;raw().days=[];raw().absChoice={};raw().lateEvents=[];raw().annualEvents=[];raw().att.personal=0');
+ assert.equal(r('slipAttendanceTables(compute(emp("calc-fixture-id"),ym))'),detailTable,'historical details are frozen in the slip, not reconstructed from edited attendance');
+
  assert.match(r('lateSlipNotes({late:{totalMin:20}}).join(" ")'),/未拆分 20 分鐘.*逐日明細未記錄/);
  assert.match(r('lateSlipNotes({late:{detail:[{date:"2026-11-16",m:15}],totalMin:15}}).join(" ")'),/2026-11-16 未拆分 15 分鐘/);
  assert.deepEqual(read('lateSlipNotes({late:{totalMin:0},restShort:[]})'),[]);

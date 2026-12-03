@@ -123,6 +123,19 @@ def check(page,tmp,url):
             else: break
         card.get_by_role('button',name='確認',exact=True).click()
         expect(card).to_contain_text('已確認核算')
+    for idx,day,amount,kind in [(1,'2026-11-16','40 分鐘','特休'),(2,'2026-11-17','2 小時 1 分鐘','事假'),(5,'2026-11-20','8 小時','病假')]:
+        page.locator('#slipEmployee').select_option(f'syn{idx}')
+        card=slip(f'合成老師{idx:02}')
+        table=card.get_by_role('table',name='請假逐日明細')
+        row=table.get_by_role('row').filter(has_text=day)
+        expect(row).to_be_visible()
+        expect(row).to_contain_text(amount)
+        expect(row).to_contain_text(kind)
+        assert all(table.evaluate("""t=>{const b=t.getBoundingClientRect();return [b.left>=0,b.right<=innerWidth+1,t.scrollWidth<=t.clientWidth+1]}"""))
+    page.locator('#slipEmployee').select_option('syn1')
+    late=slip('合成老師01').get_by_role('table',name='遲到／早退逐日明細').get_by_role('row').filter(has_text='2026-11-16')
+    expect(late).to_contain_text('已按特休處理')
+    expect(late.get_by_role('cell',name='20 分鐘',exact=True)).to_have_count(2)
     totals=page.evaluate("""()=>payrollMonthRoster('2026-11').map(({e})=>{
       const c=compute(e,'2026-11');
       return [c.net,c.late.totalMin,c.leave.sickHours,c.deducts.find(d=>d[0]==='遲到/早退扣薪')[1]];
@@ -146,6 +159,8 @@ def check(page,tmp,url):
     path=tmp/'synthetic.doc'
     w.value.save_as(path)
     doc=path.read_text()
+    assert '<caption>請假逐日明細</caption>' in doc and '<td>2026-11-20</td><td>病假</td><td>8 小時</td>' in doc
+    assert '<caption>遲到／早退逐日明細</caption>' in doc and '已按特休處理' in doc
     assert doc.count('class="slip"')==N and '早退 8 分鐘' in doc and '病假</b>：1 天（8 小時）' in doc
     with page.expect_download() as x: page.get_by_role('button',name='正式 Excel 總表').click()
     path=tmp/'synthetic.xlsx';x.value.save_as(path)
@@ -160,6 +175,10 @@ def check(page,tmp,url):
     page.emulate_media(media='print')
     expect(page.locator('#slips .slip:visible')).to_have_count(N)
     expect(page.locator('#slipPicker')).to_be_hidden()
+    expect(slip('合成老師05').get_by_role('table',name='請假逐日明細')).to_be_visible()
+    expect(slip('合成老師01').get_by_role('table',name='遲到／早退逐日明細')).to_be_visible()
+    page.pdf(path=tmp/'synthetic.pdf',format='A4')
+    assert (tmp/'synthetic.pdf').stat().st_size>10000
     page.evaluate("window.dispatchEvent(new Event('afterprint'))")
     expect(page.locator('#slips .slip:visible')).to_have_count(0)
     page.emulate_media(media='screen')
@@ -176,5 +195,5 @@ if __name__=='__main__':
   with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=ROOT)) as server, sync_playwright() as p, TemporaryDirectory() as tmp:
     Thread(target=server.serve_forever,daemon=True).start()
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox'])
-    try: check(browser.new_page(accept_downloads=True),Path(tmp),f'http://127.0.0.1:{server.server_port}/')
+    try: check(browser.new_page(accept_downloads=True,viewport={'width':int(os.environ.get('PAYROLL_VIEWPORT','1280')),'height':850}),Path(tmp),f'http://127.0.0.1:{server.server_port}/')
     finally: browser.close();server.shutdown()
