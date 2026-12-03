@@ -344,6 +344,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 .period label[for="payDate"]{margin-left:0!important;grid-column:1}.period #payDate{grid-column:2/-1;max-width:100%}
 .wb-tools>button{flex:1 1 128px}.wb-actions>button{flex:1 1 110px}.wb-head{gap:2px}}
 </style>
+<script src="payroll-reports/month-differences.js"></script>
 </head>
 <body>
 
@@ -411,6 +412,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <button class="btn ghost wb-action" type="button" data-wb-act="slip">4. 薪資單</button>
   </nav>
   <div class="note"><b>全月共用：正式假單核對</b>　個人待辦清完後，主管仍須核對本月正式假單。同一月份不用每人重按：核對通過後 10 分鐘內可逐位確認薪資，正式匯出或列印須用最近 2 分鐘的結果。 <button class="btn ghost wb-action" type="button" data-wb-act="leaveClose">前往主管審核</button></div></details>
+  <details class="wb-shortcuts" id="wbPayDiff"><summary>本月與上月薪資差異</summary><div id="wbPayDiffBody"></div></details>
   <div class="wb-metrics" id="wbMetrics"></div>
   <div class="wb-controls"><h3 class="wb-title" id="wbListTitle" tabindex="-1">員工核對清單</h3><label for="wbFilter">篩選</label>
     <select id="wbFilter"><option value="all">在職、已確認或有出勤資料</option><option value="issues">有待辦</option><option value="locked">已確認</option><option value="outside">本月未在職</option></select>
@@ -1194,6 +1196,15 @@ function renderWorkbench(){
   $('wbMonth').textContent=valid?'計薪月份 '+ym:'請選擇計薪月份';
   const active=people.filter(x=>x.include);
   renderWorkbenchNext(active,valid,people.length);
+  const diff=$('wbPayDiff'),diffBody=$('wbPayDiffBody'),api=window.BhcsMonthDifferences;
+  if(diff&&diffBody&&api){
+    const renderDiff=()=>{if(diff.open&&payrollOutputSessionReady())api.mount(diffBody,api.report(state,ym,people),id=>{
+      const control=document.createElement('button');
+      control.dataset.wbAct='slip';control.dataset.wbId=id;control.dataset.wbKey='slip';
+      workbenchClick({target:control});
+    });else diffBody.replaceChildren();};
+    diff.ontoggle=renderDiff;renderDiff();
+  }
   const locked=active.filter(x=>x.locked&&x.c);
   const draft=active.filter(x=>!x.locked&&x.c&&!x.c.confirmed&&!x.conflict&&(x.attendance||x.adjustments)&&!x.c.settlementBlocked);
   const todo=active.filter(x=>x.issues.length);
