@@ -49,7 +49,7 @@ def exercise(browser, url, width):
     expect(next_action).to_have_text("核定短時間缺勤")
     expect(page.locator("#wbNextTitle")).to_contain_text("合成甲")
     # Detailed links stay accessible but the primary route needs no knowledge of payroll terms.
-    shortcuts = wb.locator(".wb-shortcuts")
+    shortcuts = wb.locator(".wb-shortcuts").filter(has=page.get_by_text("其他月結工具", exact=True))
     expect(shortcuts.locator("nav")).to_be_hidden()
     shortcuts.locator("summary").click()
     expect(wb).to_contain_text("10 分鐘")
