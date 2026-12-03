@@ -280,6 +280,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   .col.earn{border-right:none;border-bottom:1px solid var(--line)}
   .emp-list{grid-template-columns:1fr}
 }
+.slip-detail{padding:8px 12px 12px;min-width:0}.slip-detail + .slip-detail{border-top:1px solid var(--line)}
+.slip-detail table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}
+.slip-detail caption{text-align:left;font-weight:700;font-size:14px;padding:2px 0 6px}
+.slip-detail th,.slip-detail td{text-align:left;vertical-align:top;padding:5px 6px;border:1px solid var(--line);overflow-wrap:anywhere}
+.slip-detail th{background:#f0f4f7}.slip-detail th:first-child{width:27%}.slip-detail td:first-child{font-variant-numeric:tabular-nums}
+.slip-detail p{margin:3px 0;color:var(--muted);font-size:12px}
 .payroll-draft-print,.payroll-print-stop{display:none}
 .payroll-paid-field{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.payroll-paid-field input{width:auto;max-width:100%;font-size:13px}
 @media print{
@@ -296,6 +302,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   body.payroll-print-draft .payroll-draft-print{display:block!important;margin:0;padding:8px 12px;font-size:16px;font-weight:bold;color:#111;background:#eee;border-bottom:3px solid #555;print-color-adjust:exact}
   body.payroll-print-draft .slip.settlement-blocked .payroll-draft-print{display:block!important}
   .slips{gap:0}
+  .slip-detail tr{break-inside:avoid}.slip-detail caption{break-after:avoid}.slip-detail th{print-color-adjust:exact}
   #toast{display:none!important}
   .slip:last-child{page-break-after:auto}
   .slip.settlement-blocked>*{display:none!important}
@@ -1471,16 +1478,18 @@ function dayAgg(e,r,onLeave){
     if(mapped!=null&&(statutoryHourly||d.hours==null||d.hours===''))(A.mappedHolidayHours??={})[d.date]=mapped;
     const h=mapped!==undefined?(mapped??0):st==='annual'&&(d.hours==null||d.hours==='')&&shift!=null?shift:fb(d);
     if(LEAVE_ST.includes(st)){A.leaveH[st]+=h;onLeave?.(st,h,d.date,d);if(st==='annual')A.annualItems.push({date:d.date,hours:h,source:'calendar',full:annualIsFull(e,d.date,h)});}
-    else if(st==='holiday')A.holidayH+=h;else if(st==='off')A.offH+=h;else if(st==='typhoon'){A.typhoonH+=h;A.typhoon++;}
+    else if(st==='holiday')A.holidayH+=h;else if(st==='off')A.offH+=h;else if(st==='typhoon'){A.typhoonH+=h;A.typhoon++;onLeave?.(st,h,d.date,d);}
     else if(st==='pending'){A.pendingH+=h;A.pending++;}else if(st==='absent'){A.absentH+=h;A.absent++;}});
   Object.entries(effectiveAbsChoices(e,r)).forEach(([dt,x])=>{if(x&&LEAVE_ST.includes(x.type)){const h=absChoiceHours(r,x);if(h>0){A.leaveH[x.type]+=h;onLeave?.(x.type,h,dt);if(x.type==='annual')A.annualItems.push({date:dt,hours:h,source:'absence',full:annualIsFull(e,dt,h)});}}});
   A.sched=sd.size;A.worked=wd.size;return A;}
 function leaveDayHasWork(r,date){return (r.days||[]).some(d=>normDate(d.date)===date&&
   (d.in||d.out||+d.punches>0||+d.wh>0||['work','missing'].includes(d.status||'work')&&+d.hours>0));}
 function monthLeave(e,r,ym){
-  const byDate=new Map(),sickShiftLines=[],sickShiftIssues=[],dated=!!ym&&!isHourly(e);
-  const A=dayAgg(e,r,dated?(type,h,date,row)=>{
+  const byDate=new Map(),sickShiftLines=[],sickShiftIssues=[],dated=!!ym&&!isHourly(e),slipLeave=[];
+  const A=dayAgg(e,r,ym?(type,h,date,row)=>{
     if(!(h>0))return;
+    slipLeave.push({date:slipEventDate(date,ym),type,h,source:row?'leave':'short'});
+    if(!dated)return;
     const d=normDate(date);
     if(!d||!d.startsWith(ym+'-')){if(type==='sick'&&date)sickShiftIssues.push('病假日期不在目前計薪月份');return;}
     const list=byDate.get(d)||[];list.push({type,h,row});byDate.set(d,list);
@@ -1514,7 +1523,7 @@ function monthLeave(e,r,ym){
       ordinarySickDays+=days-h/HPD;sickShiftLines.push({date,h,shift,days});
     }
   }
-  return {sick:k('sick')+k('protectedSick'),ordinarySick:k('sick'),ordinarySickDays,sickShiftLines,sickShiftIssues,protectedSick:k('protectedSick'),menstrual:k('menstrual'),personal:k('personal'),personalDays,fullPersonalDates,carePersonal:k('carePersonal'),family:k('family'),paidLeave:k('paidLeave'),A};
+  return {slipLeave,sick:k('sick')+k('protectedSick'),ordinarySick:k('sick'),ordinarySickDays,sickShiftLines,sickShiftIssues,protectedSick:k('protectedSick'),menstrual:k('menstrual'),personal:k('personal'),personalDays,fullPersonalDates,carePersonal:k('carePersonal'),family:k('family'),paidLeave:k('paidLeave'),A};
 }
 
 /* 2027 員工行事曆：只支援已核對的勞基法固定國定日；特殊假日、跨年與不規則班表仍擋。 */
@@ -2803,7 +2812,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const hoursInfo=hrly?{rate:hr,regH:D2(A.regH+(+r.att.extraHours||0)),extraH:D2(+r.att.extraHours||0),holidayH:D2(A.holidayH),offH:D2(A.offH),paidLeaveH:D2(ML.paidLeave),annualH:D2(annualH),
     halfH:D2((sickHalf+menOwn)*HPD),typhoonH:D2(typhoonPaid?A.typhoonH:0),typhoonWorkH:D2(A.typhoonWorkH)}:null;
   return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(protectedDays?{annualReserveNoLegacy:true}:{}),...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
-    hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
+    slipAttendance:slipAttendanceDetails(e,ym,r,ordinary,ML,restDates,restLeaveDates,restShort),hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
     leave:{sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
     late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback},
@@ -3717,6 +3726,68 @@ function lateSlipNotes(c){
   }
   return notes.concat(lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
 }
+// Presentation evidence only. Freeze it in the same snapshot as the payslip figures.
+function slipEventDate(date,ym){const d=payrollISODate(normDate(date));return d.startsWith(ym+'-')?d:'';}
+function slipLeaveType(type){return type==='protectedSick'?'受保護病假':ldTypeLabel(type);}
+function slipAttendanceDetails(e,ym,r,ordinary,ML,restDates,restLeaveDates,restShort){
+  const choice=effectiveAbsChoices(e,r),excluded=new Set(ML.A.rotatingHolidayNonOrdinary||[]);
+  const holiday=employeeHolidaySet(e,ym),storm=typhoonSet();
+  const late=r.lateEvents.map(x=>{
+    const date=slipEventDate(x?.date,ym),t=date&&choice[date]?.type;
+    if(restDates.has(date)||excluded.has(date)||date&&(holiday.has(date)||storm.has(date)||electionDay26(date)))return null;
+    const mark=date&&schedFor(e,wkOf(date),date).type==='rest'?'休息日加班出勤差額':t==='lateWaiver'?'主管核定不扣薪':LEAVE_ST.includes(t)?'已按'+slipLeaveType(t)+'處理':t==='typhoon'?'天災延誤（不計遲到）':t==='late'?'按遲到早退處理':'';
+    return {date,late:+x?.late||0,early:+x?.early||0,mark};
+  }).filter(Boolean);
+  for(const x of restShort)late.push({date:slipEventDate(x.date,ym),late:x.late,early:x.early,mark:'休息日加班出勤差額'});
+  const leave=ML.slipLeave.filter(x=>!restLeaveDates.has(x.date));
+  const manual=(list,mode)=>list.filter(x=>+x.hours>0).map(x=>({date:slipEventDate(x.date,ym),type:'annual',h:+x.hours,source:mode}));
+  leave.push(...manual(ordinary.annualEvents.filter(x=>!restLeaveDates.has(normDate(x.date))),'leave'));
+  for(const type of LEAVE_ST)if(+r.att[type]>0)leave.push({date:'',type,h:+r.att[type],source:'leave'});
+  if(restLeaveDates.size){
+    dayAgg(e,r,(type,h,date)=>{date=slipEventDate(date,ym);if(!restLeaveDates.has(date)||!(h>0))return;
+      leave.push({date,type,h,source:'rest'});});
+    leave.push(...manual(r.annualEvents.filter(x=>restLeaveDates.has(normDate(x.date))),'rest'));
+  }
+  return {late,leave};
+}
+function slipDateTable(title,head,rows,empty){
+  return '<div class="slip-detail">'+(rows.length
+    ?'<table><caption>'+esc(title)+'</caption><thead><tr>'+head.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(cells=>'<tr>'+cells.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+    :'<b>'+esc(title)+'</b><p>'+esc(empty)+'</p>')+'</div>';
+}
+function slipAttendanceTables(c){
+  const s=c.slipAttendance,known=!!s&&Array.isArray(s.late)&&Array.isArray(s.leave);
+  const L=c.late||{},legacyRest=c.restShort||[],legacyRestDates=new Set(legacyRest.map(x=>x.date));
+  const savedLate=(L.detail||[]).filter(x=>!legacyRestDates.has(x.date));
+  const unassigned=Math.max(0,(Number(L.totalMin)||0)-(L.detail||[]).reduce((n,x)=>n+(Number(x.m)||(+x.late||0)+(+x.early||0)),0));
+  const raw=known?s.late:[
+    ...savedLate,...(unassigned?[{date:'',m:unassigned}]:[]),
+    ...(L.waived||[]).map(x=>({...x,mark:'主管核定不扣薪'})),
+    ...legacyRest.map(x=>({...x,mark:'休息日加班出勤差額'}))
+  ];
+  const byLate=new Map(),positive=x=>Number.isFinite(x)&&x>0?x:0;
+  for(const {date,late,early,mark,m} of raw){
+    const label=payrollISODate(date)||'日期未記錄',status=mark||'';
+    const key=JSON.stringify([label,status]),row=byLate.get(key)||{label,status,late:0,early:0,unknown:0};
+    row.late+=positive(late);row.early+=positive(early);
+    row.unknown+=Math.max(0,positive(m)-positive(late)-positive(early));
+    if(row.late||row.early||row.unknown)byLate.set(key,row);
+  }
+  const dur=m=>ldDurationText(m/60);
+  const late=[...byLate.values()].sort((a,b)=>a.label.localeCompare(b.label)).map(x=>[x.label,x.late?dur(x.late):'—',x.early?dur(x.early):'—',x.status+(x.unknown?(x.status?'；':'')+'未拆分 '+dur(x.unknown):'')||'—']);
+  const leaveMap=new Map();
+  for(const x of known?s.leave:[]){
+    if(![...LEAVE_ST,'typhoon'].includes(x.type)||!positive(x.h))continue;
+    const label=payrollISODate(x.date)||'日期未記錄',key=JSON.stringify([label,x.type,x.source]),row=leaveMap.get(key)||{label,type:x.type,source:x.source,h:0};
+    row.h+=x.h;leaveMap.set(key,row);
+  }
+  const leave=[...leaveMap.values()].sort((a,b)=>a.label.localeCompare(b.label)).map(x=>[x.label,slipLeaveType(x.type),ldDurationText(x.h),x.source==='rest'?'休息日（另核）':x.source==='short'?'缺勤核定':'請假']);
+  const legacy='舊薪資單未保存完整逐日資料，不以現在的考勤補填。';
+  return slipDateTable('遲到／早退逐日明細',['日期','遲到','早退','處理'],late,known?'本月無遲到／早退紀錄。':legacy)
+    +slipDateTable('請假逐日明細',['日期','假別','時數','來源'],leave,known?'本月無請假紀錄。':legacy);
+}
+function slipAttendanceNotes(c){return lateSlipNotes(c).filter(x=>!x.startsWith('逐日：')).map(x=>x.replace(/^平日遲到／早退本月合計/,'平日列入計薪規則的遲到／早退合計'));}
 function leaveText(c){const l=c.leave,p=[];if(c.typhoon&&c.typhoon.days)p.push('颱風假 '+c.typhoon.days+' 天');if(c.typhoon&&c.typhoon.workH)p.push('天災停班日出勤 '+c.typhoon.workH+'h');
   if(l.paid)p.push('婚喪公假 '+l.paid+' 日');
   if(l.sickFullDays)p.push('病假逾年度半薪額度'+(Number.isFinite(l.sickCap)?' '+D2(l.sickCap)+' 日（'+D2(l.sickCap*HPD)+' 小時）':'（依當時核定額度）')+'：'+l.sickFullDays+' 日不給薪');return p.join(' / ');}
@@ -3991,7 +4062,7 @@ function renderSlips(keepAdjustmentInputs=false){
     const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)||(c.extraBudgetStatus?.active&&(EXTRA_BUDGET_OT_LABELS.includes(lb)||lb===EXTRA_BUDGET_ALLOWANCE))?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${e.id}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
     const earn=visibleRows(c,c.earnings).map(x=>{const hd=hourDetail(c,x[0]),holidayDetails=x[0]==='假日/特休照給'?(c.rotatingPaidDates||[]):[];return `<div class="li"><span class="lb">${x[0]}${mark(x[0])}${hd?`<small class="hd">${esc(hd)}</small>`:''}${holidayDetails.length?`<small class="hd">${esc(holidayDetails.map(([date,h])=>date+' '+D2(h)+' 小時').join('；'))}</small>`:''}</span>${inp(x[0],x[1],false)}</div>`;}).join('');
     const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${x[0]}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
-    const notes=lateSlipNotes(c);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
+    const notes=slipAttendanceNotes(c);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);(c.warns||[]).forEach(w=>notes.push('⚠ '+w));c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
     const cbadge=c.confirmed?'<span class="cbadge yes">✓ 已確認核算</span>':'<span class="cbadge no">草稿：尚未確認</span>';
     return `<div data-slip-person="${esc(e.id)}" class="slip${e.id!==choose.id?' slip-unselected':''}${c.confirmed?' done':''}${c.settlementBlocked||conflict?' settlement-blocked':''}" data-block-reason="${esc(conflict?reason:payrollBlockReason(c))}">
       <div class="payroll-draft-print">內部草稿・不可付款或作正式薪資單</div>
@@ -4026,7 +4097,7 @@ function renderSlips(keepAdjustmentInputs=false){
         <span>時薪 <b>${N(c.hr)}</b>${c.payType==='hourly'?'':` / 本月日薪 <b>${N(c.payDayWage??c.dw)}</b>`}</span>
         ${c.pensionEr?`<span>雇主提繳勞退 <b>${N(c.pensionEr)}</b></span>`:''}
         ${c.pr.partial&&c.pr.employed?`<span style="color:var(--gold)">破月：在職 <b>${c.pr.inDays}</b> / ${c.pr.monthDays} 日（底薪比例 ${c.pr.factor.toFixed(3)}，勞保投保 ${c.pr.laborDays??c.pr.insDays} 日${c.pr.healthFull?'':'，健保當月不收'}）</span>`:''}
-      </div>${notes.length?'<div class="slip-late">'+notes.map(esc).join('<br>')+'</div>':''}
+      </div>${slipAttendanceTables(c)}${notes.length?'<div class="slip-late">'+notes.map(esc).join('<br>')+'</div>':''}
     </div>`;}).join('');
   stat.innerHTML=`<div class="stat"><div class="k">本月薪資人數</div><div class="v">${roster.length}</div></div>
     <div class="stat"><div class="k">應發合計</div><div class="v">${N(tGross)}</div></div>
@@ -4914,7 +4985,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
       const hd=er[i]?hourDetail(c,er[i][0]):'';
       body+=`<tr><td>${eL}${hd?`<br><span class="hd">${esc(hd)}</span>`:''}</td><td class="r">${eV}</td><td class="dl">${dL}</td><td class="r red">${dV}</td></tr>`;}
     const meta=[otText(c)&&'加班 '+otText(c),leaveText(c),'時薪 '+N(c.hr)+(c.payType==='hourly'?'':' / 本月日薪 '+N(c.payDayWage??c.dw)),c.pensionEr&&'雇主提繳勞退 '+N(c.pensionEr)].filter(Boolean).join('　·　');
-    const notes=[...lateSlipNotes(c),c.perfectNote&&'全勤：'+c.perfectNote,c.otNote&&'加班費：'+c.otNote,...c.payNotes.map(x=>'特休未休工資：'+x),...(c.negNotes||[]).map(x=>'特休透支：'+x),...(c.warns||[]).map(w=>'⚠ '+w)].filter(Boolean);
+    const notes=[...slipAttendanceNotes(c),c.perfectNote&&'全勤：'+c.perfectNote,c.otNote&&'加班費：'+c.otNote,...c.payNotes.map(x=>'特休未休工資：'+x),...(c.negNotes||[]).map(x=>'特休透支：'+x),...(c.warns||[]).map(w=>'⚠ '+w)].filter(Boolean);
     return `<div class="slip"${idx<roster.length-1?' style="page-break-after:always"':''}>
       <table class="hdr"><tr><td><div class="co">百宏文教機構</div><div class="tt">薪　資　明　細　表</div></td>
         <td class="r"><div class="nm">${esc(who.name)}</div><div class="pd">${wm}薪資　${esc(who.role)}<br>${esc(payrollDatesLabel(d))}</div></td></tr></table>
@@ -4923,7 +4994,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
         <tr class="net"><td colspan="2" class="netlbl">核　定　發　薪　金　額</td><td colspan="2" class="r netval">NT$ ${N(c.net)}</td></tr>
         <tr class="att"><td colspan="4">${attPlain(c).map(([k,v])=>`<b>${k}</b>：${esc(v)}`).join('　｜　')}</td></tr>
         <tr><td colspan="4" class="meta">${esc(meta)}</td></tr>
-        ${notes.map(x=>`<tr><td colspan="4" class="meta">${esc(x)}</td></tr>`).join('')}</table></div>`;}).join('');
+        ${notes.map(x=>`<tr><td colspan="4" class="meta">${esc(x)}</td></tr>`).join('')}</table>${slipAttendanceTables(c)}</div>`;}).join('');
   const html='﻿<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">'
     +'<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->'
     +'<style>@page{size:A4;margin:1.2cm} body{font-family:"Microsoft JhengHei","標楷體",sans-serif;font-size:11pt;color:#16232e}'
@@ -4932,7 +5003,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
     +'.grid td{border:0.5pt solid #b9c4c9;padding:5px 10px} .grid .th td{background:#e3f0f2;font-weight:bold;color:#0a505c}'
     +'.r{text-align:right} .red{color:#c0392b} .dl{border-left:1.5pt solid #16232e!important}'
     +'.sum td{background:#f2f5f6;font-weight:bold} .net .netlbl{background:#16232e;color:#fff;font-weight:bold;letter-spacing:3px} .net .netval{background:#f2f5f6;font-size:16pt;font-weight:bold;color:#157347}'
-    +'.meta{font-size:8.5pt;color:#666;background:#fafbfb} .att td{font-size:9.5pt;background:#f2f8f9;line-height:1.7} .hd{font-size:8pt;color:#777}</style></head><body>'+slips+'</body></html>';
+    +'.meta{font-size:8.5pt;color:#666;background:#fafbfb} .att td{font-size:9.5pt;background:#f2f8f9;line-height:1.7} .hd{font-size:8pt;color:#777}.slip-detail{margin:8pt 0;font-size:9pt}.slip-detail caption{text-align:left;font-weight:bold}.slip-detail th,.slip-detail td{border:0.5pt solid #b9c4c9;text-align:left;padding:3pt 5pt}.slip-detail th{background:#e3f0f2}.slip-detail tr{page-break-inside:avoid}.slip-detail p{margin:3pt 0}</style></head><body>'+slips+'</body></html>';
   dl(new Blob([html],{type:'application/msword'}),'百宏薪資單_'+pTag()+'.doc');toast('已匯出 Word 薪資單');}
 
 /* boot */
