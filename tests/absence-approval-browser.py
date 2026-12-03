@@ -39,7 +39,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         expect(page.locator('#absBody tr')).to_contain_text('共 121 分')
         page.locator('#absModal').get_by_role('button', name='完成').click()
         page.locator('#absAnnualBtn').click()
-        expect(page.locator('#absTitle')).to_have_text('120 分鐘內特休核定')
+        expect(page.locator('#absTitle')).to_have_text('120 分鐘內出勤處理')
         expect(page.locator('#absHelp')).to_contain_text('不用逐筆確認或另送假單')
         expect(page.locator('#absBody tr')).to_have_count(2)
         expect(page.locator('#absBody select')).to_have_count(0)

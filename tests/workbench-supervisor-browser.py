@@ -59,7 +59,7 @@ def exercise(browser, url, width):
     next_action.click()
     modal = page.locator("#absModal")
     title, rows = modal.locator("#absTitle"), modal.locator("#absBody tr")
-    expect(title).to_have_text("合成甲｜120 分鐘內特休核定")
+    expect(title).to_have_text("合成甲｜120 分鐘內出勤處理")
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("20 分")
     expect(modal.locator("#absBatchAnnual")).to_be_hidden()
