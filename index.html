@@ -5270,18 +5270,21 @@ function prefillPremiumBasis(){
   const api=window.BhcsInsuranceHistory;
   const evidence=api?.pick(r,e?.insuranceGradeHistory,ym);
   const basis=r?.employerPremium?.basis,roster=r?.employerEnrollment;
+  const healthSuggestion=api?.healthSuggestion(r,e,ym,evidence?.tiers?.health,window.BhcsEmployerPremiums?.tiers?.health);
   const msg=$('premiumGradeSource');
   const labels={labor:'勞保',health:'健保'};
   const hints=[];
   for(const [k,inputId] of Object.entries(premiumInputs)){
     const v=evidence?.tiers?.[k];
     const savedDefault=k==='rate'?state.settings.employerAccidentRates?.[ym.slice(0,4)]:null;
-    const own=Number.isFinite(basis?.[k])?basis[k]:Number.isFinite(roster?.[k])?roster[k]:Number.isFinite(savedDefault)?savedDefault:null;
+    const own=Number.isFinite(basis?.[k])?basis[k]:Number.isFinite(roster?.[k])?roster[k]:k==='health'&&healthSuggestion?.value!=null?healthSuggestion.value:Number.isFinite(savedDefault)?savedDefault:null;
     $(inputId).value=v?.state==='known'&&Number.isSafeInteger(v.value)?String(v.value):own!=null&&!['split','conflict'].includes(v?.state)?String(own):'';
     if(!Object.hasOwn(labels,k))continue;
     if(v?.state==='known')hints.push(labels[k]+'：'+(v.source||evidence.source)+'（'+v.from+' 生效）');
     else if(v?.state==='split')hints.push(labels[k]+'：月中異動（'+v.dates.join('、')+'），請用帳單');
     else if(v?.state==='conflict')hints.push(labels[k]+'：生效紀錄與確認快照不同，請依帳單核對');
+    else if(k==='health'&&healthSuggestion?.conflict)hints.push('健保：員工設定與匯入名冊不同，未帶入，請核對');
+    else if(k==='health'&&healthSuggestion?.value!=null)hints.push('健保：已從'+healthSuggestion.source+'帶入參考級距 '+N(healthSuggestion.value)+'，核對月底投保後才儲存');
     else hints.push(labels[k]+'：沒有可確認的當月級距');
   }
   const split=Object.values(evidence?.tiers||{}).some(x=>x?.state==='split'||x?.state==='conflict');
@@ -5289,7 +5292,7 @@ function prefillPremiumBasis(){
   msg.dataset.tone=hints.every(x=>x.includes('生效）'))?'ok':'missing';
   $('premiumAddGradeHistory').hidden=!e||r?.employerPremium?.kind==='actual'||split||!['labor','health'].some(k=>evidence?.tiers?.[k]?.state!=='known');
   $('premiumManual').open=!window.BhcsPremiumCarry?.inspect(state,id,ym)?.signature&&r?.employerPremium?.kind!=='actual';
-  msg.textContent=(roster?'已有 '+roster.sourceMonth+' 名冊沿用至本月的勞、就、災保級距。'+(roster.healthCandidate?' 健保候選級距 '+N(roster.healthCandidate)+'，請先核對月底是否在百宏加保。':' 健保未取得，請依名冊或帳單核對。')+' ':'')+(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
+  msg.textContent=(roster?'已有 '+roster.sourceMonth+' 名冊沿用至本月的勞、就、災保級距。'+(roster.healthCandidate?' 名冊健保參考級距 '+N(roster.healthCandidate)+'。':'')+' ':'')+(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
 }
 $('premiumAddGradeHistory').onclick=()=>{
   const id=$('premiumPerson').value;if(!emp(id)||!payrollOutputSessionReady())return;

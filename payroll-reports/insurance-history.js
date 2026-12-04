@@ -59,6 +59,21 @@ function pick(row,history,ym){
   }
   return {source:'確認快照',tiers};
 }
+// Suggestions populate an unsaved estimate only, never the effective-dated history.
+function healthSuggestion(row,employee,ym,selected,allowed){
+  if(!month(ym)||!Array.isArray(allowed)||(selected&&selected.state!=='missing'))return null;
+  const saved=row?.employerPremium?.basis?.health;
+  if(Number.isSafeInteger(saved))return null;
+  const timeline=employee?.insuranceGradeHistory?.health;
+  const current=employee?.healthGrade;
+  const profile=(!timeline||Array.isArray(timeline)&&timeline.length===0)&&grade(current)&&allowed.includes(Number(current))?Number(current):null;
+  const roster=row?.employerEnrollment;
+  const candidate=roster?.month===ym&&allowed.includes(roster.healthCandidate)?roster.healthCandidate:null;
+  if(profile!=null&&candidate!=null&&profile!==candidate)return {conflict:true};
+  if(profile!=null)return {value:profile,source:'員工設定'};
+  if(candidate!=null)return {value:candidate,source:'當月匯入名冊'};
+  return null;
+}
 function estimateNeedsReview(row,history,ym){
   const premium=row?.employerPremium;
   if(premium?.kind!=='estimate')return false;
@@ -70,6 +85,6 @@ function estimateNeedsReview(row,history,ym){
     return v?.state==='conflict'||v?.state==='split'||(v?.state==='known'&&premium.basis?.[k]!==v.value);
   });
 }
-const api={categories,validDate,validHistory,update,capture,pick,estimateNeedsReview};
+const api={categories,validDate,validHistory,update,capture,pick,healthSuggestion,estimateNeedsReview};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BhcsInsuranceHistory=api;
 })(globalThis);

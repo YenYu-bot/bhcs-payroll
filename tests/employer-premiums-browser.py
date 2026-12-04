@@ -112,6 +112,22 @@ def check(b,url,width):
     expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('不重複寫入')
     expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('已登記，不需再匯入')
     expect(p.locator('#premiumEnrollmentApply')).to_be_hidden()
+    p.evaluate("""() => {
+      const employee=emp('synthetic'), row=state.months['2026-06'].synthetic;
+      row.employerEnrollment.healthCandidate=33300;
+      const refresh=()=>{ delete $('premiumLabor').dataset.choice; prefillPremiumBasis(); renderPremiumEstimate(); };
+      refresh();
+    }""")
+    expect(p.locator('#premiumHealth')).to_have_value('33300')
+    expect(p.locator('#premiumGradeSource')).to_contain_text('當月匯入名冊')
+    expect(p.locator('#premiumBasisChecked')).not_to_be_checked()
+    p.evaluate("emp('synthetic').healthGrade='31800'; delete $('premiumLabor').dataset.choice; prefillPremiumBasis()")
+    expect(p.locator('#premiumHealth')).to_have_value('')
+    expect(p.locator('#premiumGradeSource')).to_contain_text('員工設定與匯入名冊不同')
+    p.evaluate("state.months['2026-06'].synthetic.employerEnrollment.healthCandidate=null; delete $('premiumLabor').dataset.choice; prefillPremiumBasis()")
+    expect(p.locator('#premiumHealth')).to_have_value('31800')
+    expect(p.locator('#premiumGradeSource')).to_contain_text('員工設定')
+    expect(p.locator('#premiumBasisChecked')).not_to_be_checked()
     assert not errors,errors
     c.close()
     print(f'PASS Chromium {width}: panel switch, estimate, import preview, historical actual cost, immutable payslip, encrypted storage')

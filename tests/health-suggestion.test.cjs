@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const {healthSuggestion:s}=require('../payroll-reports/insurance-history.js');
+const m='2026-11', grades=[29500,31800,33300];
+const row={employerEnrollment:{month:m,healthCandidate:33300}};
+const staff={healthGrade:'33300'};
+assert.deepEqual(s(row,staff,m,{state:'missing'},grades),{value:33300,source:'員工設定'});
+assert.deepEqual(s({},staff,m,null,grades),{value:33300,source:'員工設定'});
+assert.deepEqual(s(row,{},m,null,grades),{value:33300,source:'當月匯入名冊'});
+assert.deepEqual(s(row,{healthGrade:'31800'},m,null,grades),{conflict:true});
+for(const state of ['known','split','conflict','custom'])assert.equal(s(row,staff,m,{state},grades),null);
+assert.equal(s({...row,employerPremium:{basis:{health:0}}},staff,m,null,grades),null);
+assert.equal(s(row,{},'2026-12',null,grades),null);
+assert.equal(s({employerEnrollment:{month:m,healthCandidate:12540}},{healthGrade:'none'},m,null,grades),null);
+assert.equal(s({}, {...staff,insuranceGradeHistory:{health:[{from:'2026-12-01'}]}},m,null,grades),null);
+console.log('PASS: health sources, effective dates, conflicts, and blanks');
