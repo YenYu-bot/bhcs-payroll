@@ -694,6 +694,13 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <p>先確認月份和員工。有帳單就核對實際金額；還沒收到才用試算。只更新公司成本，不改薪資單或員工扣款。</p>
       <div class="wb-controls"><label>保費月份 <select id="premiumMonth"></select></label></div>
       <p id="premiumKeyHelp" class="history-status" data-tone="missing" hidden>需先啟用薪資密碼保護，才可儲存保費。</p>
+      <details id="premiumEnrollmentSection" class="history-status">
+        <summary>匯入投保名冊（只補當月級距，不是帳單）</summary>
+        <p>選擇已整理的名冊 JSON，先預覽，再儲存可比對的員工。不同名、同名或已存在不同資料不會改動。不會上傳原始名冊，姓名只用來比對。</p>
+        <label class="btn ghost sm">選擇名冊 JSON <input type="file" id="premiumEnrollmentFile" accept=".json,application/json"></label>
+        <div id="premiumEnrollmentPreview" aria-live="polite"></div>
+        <button type="button" class="btn primary sm" id="premiumEnrollmentApply" hidden>確認寫入本月投保名冊</button>
+      </details>
       <div class="history-steps">
         <section>
           <h4>已有帳單｜核對實際金額</h4>
@@ -1098,6 +1105,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <script src="payroll-reports/employer-premiums.js"></script>
 <script src="payroll-reports/insurance-history.js"></script>
 <script src="payroll-reports/premium-carry.js"></script>
+<script src="payroll-reports/enrollment-import.js"></script>
 <link rel="stylesheet" href="payroll-reports/history-ui.css">
 <style>#e_currentInsuranceDates[hidden],#e_laborEffectiveLabel[hidden],#e_healthEffectiveLabel[hidden],#e_historyEntry[hidden]{display:none!important}</style>
 <script>
@@ -5169,9 +5177,11 @@ function validEmployerPremium(row){
   return isRecord(row)&&['actual','estimate'].includes(row.kind)&&
     premiumFields.every(k=>Number.isSafeInteger(row[k])&&row[k]>=0&&row[k]<=99999999)&&Number.isFinite(Date.parse(row.at));
 }
-let premiumDraft=null,premiumGeneration=0;
+let premiumDraft=null,premiumGeneration=0,enrollmentDraft=null;
 function clearPremiumDraft(){
-  premiumGeneration++;premiumDraft=null;
+  premiumGeneration++;premiumDraft=null;enrollmentDraft=null;
+  $('premiumEnrollmentPreview')?.replaceChildren();
+  if($('premiumEnrollmentApply'))$('premiumEnrollmentApply').hidden=true;
   $('premiumPreview')?.replaceChildren();
   if($('premiumApply'))$('premiumApply').hidden=true;
   for(const id of Object.values(premiumInputs))if($(id))$(id).value='';
@@ -5207,7 +5217,9 @@ function renderPremiumEstimate(){
   const split=$('premiumLabor').dataset.split==='1';
   const chosen=premiumBasis(),ym=$('premiumMonth').value,id=$('premiumPerson').value;
   const tiers=window.BhcsInsuranceHistory?.pick(state.months[ym]?.[id],emp(id)?.insuranceGradeHistory,ym)?.tiers;
-  const mismatch=['labor','health'].some(k=>tiers?.[k]?.state==='known'&&chosen[k]!==tiers[k].value);
+  const roster=state.months[ym]?.[id]?.employerEnrollment;
+  const mismatch=['labor','health'].some(k=>tiers?.[k]?.state==='known'&&chosen[k]!==tiers[k].value)||
+    (roster&&['labor','employment','accident'].some(k=>chosen[k]!==null&&chosen[k]!==roster[k]));
   const e=split||mismatch?null:window.BhcsEmployerPremiums?.estimate(ym,chosen);
   const fieldNames={labor:'勞保級距',employment:'就保級距',accident:'職災級距',days:'加保日數',rate:'職災費率',health:'健保級距'};
   const missing=Object.keys(fieldNames).filter(k=>chosen[k]===null&&(k!=='rate'||chosen.accident!==0));
@@ -5229,6 +5241,7 @@ function renderPremiumPanel(){
   const list=premiumPeople($('premiumMonth').value);
   historicalOptions($('premiumPerson'),list.map(x=>[x.id,x.name]));
   $('premiumTemplate').disabled=!list.length;$('premiumFile').disabled=!list.length||!sec.key;
+  $('premiumEnrollmentFile').disabled=!list.length||!sec.key;
   $('premiumKeyHelp').hidden=!!sec.key;
   $('premiumRoster').innerHTML=list.length?'<div class="tbl-wrap"><table class="data"><thead><tr><th>員工</th><th>雇主保費</th><th>金額來源</th></tr></thead><tbody>'+
     list.map(x=>{const v=x.record.employerPremium;return '<tr><td>'+esc(x.name)+'</td><td>'+(validEmployerPremium(v)?N(premiumFields.reduce((n,k)=>n+v[k],0)):'—')+'</td><td>'+(v?.kind==='actual'?'帳單核對':v?.kind==='estimate'?'試算':'未記錄')+'</td></tr>';}).join('')+
@@ -5253,14 +5266,14 @@ function prefillPremiumBasis(){
   const ym=$('premiumMonth').value,id=$('premiumPerson').value,r=state.months[ym]?.[id],e=emp(id);
   const api=window.BhcsInsuranceHistory;
   const evidence=api?.pick(r,e?.insuranceGradeHistory,ym);
-  const basis=r?.employerPremium?.basis;
+  const basis=r?.employerPremium?.basis,roster=r?.employerEnrollment;
   const msg=$('premiumGradeSource');
   const labels={labor:'勞保',health:'健保'};
   const hints=[];
   for(const [k,inputId] of Object.entries(premiumInputs)){
     const v=evidence?.tiers?.[k];
     const savedDefault=k==='rate'?state.settings.employerAccidentRates?.[ym.slice(0,4)]:null;
-    const own=Number.isFinite(basis?.[k])?basis[k]:Number.isFinite(savedDefault)?savedDefault:null;
+    const own=Number.isFinite(basis?.[k])?basis[k]:Number.isFinite(roster?.[k])?roster[k]:Number.isFinite(savedDefault)?savedDefault:null;
     $(inputId).value=v?.state==='known'&&Number.isSafeInteger(v.value)?String(v.value):own!=null&&!['split','conflict'].includes(v?.state)?String(own):'';
     if(!Object.hasOwn(labels,k))continue;
     if(v?.state==='known')hints.push(labels[k]+'：'+(v.source||evidence.source)+'（'+v.from+' 生效）');
@@ -5273,7 +5286,7 @@ function prefillPremiumBasis(){
   msg.dataset.tone=hints.every(x=>x.includes('生效）'))?'ok':'missing';
   $('premiumAddGradeHistory').hidden=!e||r?.employerPremium?.kind==='actual'||split||!['labor','health'].some(k=>evidence?.tiers?.[k]?.state!=='known');
   $('premiumManual').open=!window.BhcsPremiumCarry?.inspect(state,id,ym)?.signature&&r?.employerPremium?.kind!=='actual';
-  msg.textContent=(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
+  msg.textContent=(roster?'已有 '+roster.sourceMonth+' 名冊沿用至本月的勞、就、災保級距。'+(roster.healthCandidate?' 健保候選級距 '+N(roster.healthCandidate)+'，請先核對月底是否在百宏加保。':' 健保未取得，請依名冊或帳單核對。')+' ':'')+(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
 }
 $('premiumAddGradeHistory').onclick=()=>{
   const id=$('premiumPerson').value;if(!emp(id)||!payrollOutputSessionReady())return;
@@ -5351,6 +5364,46 @@ $('premiumTemplate').onclick=()=>{
   const rows=list.map(x=>[ym,x.name,'','','',''].map(cell).join(','));
   if(!rows.length)return;
   dl(new Blob(['\ufeff月份,姓名,勞保雇主負擔,就保雇主負擔,職災雇主負擔,健保雇主負擔\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}),'百宏雇主保費核對_'+ym+'.csv');
+};
+$('premiumEnrollmentFile').onchange=async ev=>{
+  const f=ev.target.files?.[0];ev.target.value='';
+  enrollmentDraft=null;$('premiumEnrollmentApply').hidden=true;$('premiumEnrollmentPreview').replaceChildren();
+  if(!f||!premiumPanelActive())return;
+  if(f.size>256*1024){premiumNotice('名冊檔太大。請選擇已整理的單月 JSON。');return;}
+  const ym=$('premiumMonth').value,gen=++premiumGeneration;
+  try{
+    const raw=await f.text();
+    if(!premiumPanelActive()||ym!==$('premiumMonth').value||gen!==premiumGeneration)return;
+    const R=window.BhcsEnrollmentImport,rows=R.parse(raw,ym),plan=R.plan(state,ym,rows);
+    enrollmentDraft={rows,plan,ym,gen};
+    $('premiumEnrollmentPreview').innerHTML='<p>來源 '+esc(rows[0].evidence.sourceMonth)+'，帶入 '+esc(ym)+'。以下尚未寫入。</p>'+
+      '<div class="tbl-wrap"><table class="data"><thead><tr><th>員工</th><th>勞保</th><th>就保</th><th>職災</th><th>健保</th><th>處理</th></tr></thead><tbody>'+
+      plan.map(x=>'<tr><td>'+esc(x.name)+'</td>'+['labor','employment','accident'].map(k=>'<td>'+N(x.evidence[k])+'</td>').join('')+
+        '<td>'+(x.evidence.healthCandidate?'候選 '+N(x.evidence.healthCandidate):'待核對')+'</td><td>'+esc(x.result)+'</td></tr>').join('')+'</tbody></table></div>';
+    $('premiumEnrollmentApply').hidden=!plan.some(x=>x.result==='可寫入');
+  }catch(e){if(gen===premiumGeneration)premiumNotice(e.message);}
+};
+$('premiumEnrollmentApply').onclick=async()=>{
+  const d=enrollmentDraft,btn=$('premiumEnrollmentApply');
+  if(!d||btn.disabled||!premiumPanelActive()||$('premiumMonth').value!==d.ym)return;
+  btn.disabled=true;
+  try{
+    const n=await dataOp(async epoch=>{
+      if(!premiumPanelActive()||enrollmentDraft!==d||premiumGeneration!==d.gen||$('premiumMonth').value!==d.ym)throw Error('畫面已切換，請重新預覽。');
+      const now=window.BhcsEnrollmentImport.plan(state,d.ym,d.rows);
+      if(JSON.stringify(now)!==JSON.stringify(d.plan))throw Error('員工、薪資或名冊已有異動，請重新預覽。');
+      const valid=now.filter(x=>x.result==='可寫入');
+      if(!valid.length)return 0;
+      const before=JSON.stringify(state),next=JSON.parse(before);
+      for(const x of valid)next.months[d.ym][x.id].employerEnrollment=x.evidence;
+      next.log=[...(next.log||[]),{t:new Date().toISOString(),action:'寫入投保名冊',detail:'登記 '+valid.length+' 筆當月投保級距，不動帳單或薪資',ym:d.ym,emp:''}].slice(-3000);
+      await replaceLocalState(next,sec.key,sec.salt,epoch,before,sec.pendingCloud);
+      savedOK();schedulePush();return valid.length;
+    });
+    clearPremiumDraft();renderHistoryLookup();renderPremiumPanel();
+    premiumNotice('已登記 '+n+' 筆 '+d.ym+' 投保名冊，未修改員工設定、薪資單或帳單。');
+  }catch(e){premiumNotice(e.message);}
+  finally{btn.disabled=false;}
 };
 $('premiumFile').onchange=async event=>{
   const file=event.target.files?.[0];event.target.value='';
@@ -5505,7 +5558,7 @@ function rememberArchiveStatus(ym,info){
 function monthChangeMark(ym){
   // This marker only controls the suggested action; it is never an upload/export guard.
   const month=state.months[ym];
-  return month?JSON.stringify(Object.entries(month).sort(([a],[b])=>a.localeCompare(b)).map(([id,r])=>[id,r.confirmed,r.confirmedAt,r.actualPayrollPayment,r.employerPremium,(typeof window==='object'?window.BhcsInsuranceHistory:null)?.estimateNeedsReview(r,typeof emp==='function'?emp(id)?.insuranceGradeHistory:null,ym)||false])):'';
+  return month?JSON.stringify(Object.entries(month).sort(([a],[b])=>a.localeCompare(b)).map(([id,r])=>[id,r.confirmed,r.confirmedAt,r.actualPayrollPayment,r.employerPremium,r.employerEnrollment,(typeof window==='object'?window.BhcsInsuranceHistory:null)?.estimateNeedsReview(r,typeof emp==='function'?emp(id)?.insuranceGradeHistory:null,ym)||false])):'';
 }
 function archiveVerifiedHere(ym){
   const info=archiveStatusFor(ym);

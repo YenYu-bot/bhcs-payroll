@@ -62,6 +62,8 @@ function pick(row,history,ym){
 function estimateNeedsReview(row,history,ym){
   const premium=row?.employerPremium;
   if(premium?.kind!=='estimate')return false;
+  const roster=row.employerEnrollment;
+  if(roster&&['labor','employment','accident'].some(k=>premium.basis?.[k]!==roster[k]))return true;
   const selected=pick(row,history,ym);
   return categories.some(k=>{
     const v=selected?.tiers?.[k];
