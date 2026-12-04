@@ -50,12 +50,37 @@ def check(browser,url,width):
     p.evaluate("id=>delEmp(id)",eid)
     assert p.evaluate("id=>!!emp(id)&&mrec(id,'2026-11').confirmed",eid)
     e.get_by_role('button',name='編輯').click()
-    p.locator('#e_base').fill('40000')
+    def salary_editor():
+        expect(p.locator('#e_base')).to_have_js_property('readOnly',True)
+        form.get_by_text('登記／編輯調薪',exact=True).click()
+        expect(p.locator('#e_salaryAmount')).to_have_value('')
+    def edit_salary(month,amount):
+        e.get_by_role('button',name='編輯').click();salary_editor()
+        p.locator('#e_salaryMonth').fill(month)
+        p.locator('#e_salaryAmount').fill(str(amount))
+        save.click();wait_saved()
+    salary_editor()
+    p.locator('#e_salaryAmount').fill('40000')
     save.click();expect(err).to_contain_text('生效月份')
     p.locator('#e_salaryMonth').fill('2027-01')
     save.click();wait_saved()
-    assert p.evaluate("""id=>{const e=emp(id);return [e.base,compute(e,'2026-10').gross,compute(e,'2026-11').gross,compute(e,'2027-01').gross];}""",eid)==[36000,36000,36000,40000]
-    assert p.evaluate("state.log.some(x=>x.action==='登記調薪生效月份'&&x.ym==='2027-01')")
+    edit_salary('2027-04',42000)
+    for month in ('2027-01','2027-02'):
+        e.get_by_role('button',name='編輯').click();salary_editor()
+        p.locator('#e_salaryMonth').fill(month)
+        expect(p.locator('#e_salaryPreview')).to_contain_text('40,000')
+        if month=='2027-01': expect(p.locator('#e_salaryPreview')).to_contain_text('取代')
+        p.locator('#e_role').fill('只更新職務')
+        count=len(dialogs)
+        save.click();wait_saved()
+        assert len(dialogs)==count
+        assert p.evaluate("id=>emp(id).salaryChanges.map(x=>[x.month,x.amount])",eid)==[['2027-01',40000],['2027-04',42000]]
+    edit_salary('2027-01',40500)
+    assert '取代該月原有的調薪' in dialogs[-1]
+    edit_salary('2027-02',41000)
+    assert '2027-02 至 2027-03' in dialogs[-1]
+    assert p.evaluate("""id=>{const e=emp(id);return [e.base,...['2026-10','2026-11','2027-01','2027-02','2027-03','2027-04'].map(m=>compute(e,m).gross)];}""",eid)==[36000,36000,36000,40500,41000,41000,42000]
+    assert p.evaluate("state.log.filter(x=>x.action==='登記調薪生效月份').length") == 4
     e.get_by_role('button',name='登記離職').click()
     p.locator('#staffDepartureDate').fill('2025-11-30')
     p.locator('#staffDepartureSave').click()
@@ -72,15 +97,16 @@ def check(browser,url,width):
     save.click();wait_saved()
     h=p.locator('#empList .emp').filter(has_text='合成計時')
     h.get_by_role('button',name='編輯').click()
-    p.locator('#e_rate').fill('200')
+    form.get_by_text('登記／編輯調薪',exact=True).click()
+    p.locator('#e_salaryAmount').fill('200')
     p.locator('#e_salaryMonth').fill('2027-01')
     save.click();expect(err).to_contain_text('未達')
-    p.locator('#e_rate').fill('230')
+    p.locator('#e_salaryAmount').fill('230')
     save.click();wait_saved()
     assert p.evaluate("""()=>{const e=state.employees.find(x=>x.name==='合成計時');return [hourly(datedSalary(e,'2026-12')),hourly(datedSalary(e,'2027-01'))]}""")==[220,230]
     p.reload()
     p.evaluate('async()=>await storageReady')
-    assert p.evaluate("id=>datedSalary(emp(id),'2027-01').base===40000 && mrec(id,'2026-11').snapshot.gross===36000",eid)
+    assert p.evaluate("id=>datedSalary(emp(id),'2027-01').base===40500 && mrec(id,'2026-11').snapshot.gross===36000",eid)
     assert not errors,errors
     print(f'PASS {width}px staff setup, month-effective salary, frozen history, departure and guardrails')
     ctx.close()

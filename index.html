@@ -854,10 +854,18 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <div class="f"><label>計薪方式</label><select id="e_payType"><option value="monthly">月薪（全職）</option><option value="hourly">計時（部分工時）</option></select></div>
         <div class="f pt-m"><label>底薪（月）*</label><input id="e_base" class="num" type="number" placeholder="0"></div>
         <div class="f pt-h"><label>時薪 *</label><input id="e_rate" class="num" type="number" min="0" inputmode="decimal" placeholder="輸入約定時薪"></div>
-        <div id="e_salarySchedule" class="f" style="grid-column:1/-1" hidden>
-          <label for="e_salaryMonth">底薪／時薪調整生效月份（更改金額才填）</label>
-          <input id="e_salaryMonth" type="month" min="1900-01" max="2099-12" aria-describedby="e_salaryMonthHelp">
-          <div id="e_salaryMonthHelp" class="hint">從所選月份的 1 日生效。先前未確認的月份保留原金額；已確認薪資不會重算。此欄只控制底薪／時薪；其他員工設定不跟著排程。月中生效須另行核算。</div>
+        <div id="e_salarySchedule" style="grid-column:1/-1" hidden>
+          <details id="e_salaryDetails">
+            <summary>登記／編輯調薪</summary>
+            <div class="grid" style="padding:10px 0">
+              <div class="f"><label for="e_salaryMonth">生效月份</label>
+                <input id="e_salaryMonth" type="month" min="1900-01" max="2099-12" aria-describedby="e_salaryPreview"></div>
+              <div class="f"><label for="e_salaryAmount" id="e_salaryAmountLabel">調整後金額</label>
+                <input id="e_salaryAmount" type="number" inputmode="decimal" min="0" step="any" placeholder="留空就不調薪" aria-describedby="e_salaryPreview"></div>
+            </div>
+            <p id="e_salaryPreview" class="hint" aria-live="polite"></p>
+            <p class="hint">從所選月份的 1 日生效。先前月份與已確認薪資單不重算。其他員工設定不跟著排程；月中生效須另行核算。</p>
+          </details>
           <div id="e_salaryHistory" class="hint"></div>
         </div>
         <p id="e_staffError" role="status" aria-live="polite" style="grid-column:1/-1;color:var(--neg)" hidden></p>
@@ -1218,6 +1226,18 @@ function renderStaffSalaryHistory(e){
   const box=$('e_salaryHistory');if(!box)return;
   const entries=(e?.salaryChanges||[]).filter(x=>salaryMonthKey(x?.month)&&validFixedSalary(x.amount));
   box.textContent=!e?'':'表單目前顯示 '+curYM()+' 的金額。'+(entries.length?' 已登記：'+entries.map(x=>x.month+' '+(x.field==='rate'?'時薪 ':'底薪 ')+N(x.amount)).join('、'):' 尚未登記帶生效月份的調薪。');
+}
+function refreshStaffSalaryEditor(){
+  const e=emp($('e_id').value),sameType=!!e&&$('e_payType').value===e.payType;
+  $('e_base').readOnly=$('e_rate').readOnly=sameType;
+  $('e_salarySchedule').hidden=!sameType;
+  if(!sameType){$('e_salaryMonth').value=$('e_salaryAmount').value='';$('e_salaryDetails').open=false;return;}
+  const month=$('e_salaryMonth').value,field=e.payType==='hourly'?'rate':'base',label=field==='rate'?'時薪':'底薪';
+  $('e_salaryAmountLabel').textContent='調整後'+label;
+  const exists=(e.salaryChanges||[]).some(x=>x.field===field&&x.month===month);
+  $('e_salaryPreview').textContent=salaryMonthKey(month)?
+    month+' 目前適用'+label+'：'+N(datedSalary(e,month)[field]||0)+' 元。'+(exists?'輸入新金額會取代該月原有的調薪設定。':'留空不變更。'):
+    '先選生效月份，就能看到該月原本的金額。';
 }
 function staffSameName(name){return String(name).normalize('NFKC').replace(/\s+/g,'');}
 
@@ -3176,7 +3196,7 @@ function formEmp(){return {payType:$('e_payType').value,rate:+$('e_rate').value|
 function gradeFromBase(){const f=formEmp();const b=isHourly(f)?0:f.base+(f.wagePerfect?f.perfect:0);if(isHourly(f)){toast('計時人員請依實際月薪資手動選擇級距');return;}if(!b){toast('請先填底薪');return;}
   const lg=(LABOR.find(x=>x[0]>=b)||LABOR[LABOR.length-1])[0],hg=(HEALTH.find(x=>x[0]>=b)||HEALTH[HEALTH.length-1])[0];
   $('e_laborGrade').value=lg;$('e_healthGrade').value=hg;insCalc();updateInsuranceCurrentFields();toast('已依每月工資 '+N(b)+' 帶入級距');}
-function wageHint(){const f=formEmp(),h=isHourly(f),ym=$('e_salaryMonth').value||curYM(),minimum=minimumWageFor(ym);document.querySelectorAll('.pt-m').forEach(x=>x.style.display=h?'none':'');document.querySelectorAll('.pt-h').forEach(x=>x.style.display=h?'':'none');
+function wageHint(){const f=formEmp(),h=isHourly(f),ym=curYM(),minimum=minimumWageFor(ym);document.querySelectorAll('.pt-m').forEach(x=>x.style.display=h?'none':'');document.querySelectorAll('.pt-h').forEach(x=>x.style.display=h?'':'none');
   let t=h?`時薪 ${N(hourly(f))}　加班費以時薪為基礎`:`工資基礎 ${N(wageBase(f))}　時薪 ${N(hourly(f))}　日薪 ${N(daily(f))}`;
   if(!minimum)t+='　⚠ 所選薪資月份最低工資尚未驗證';else{if(h&&f.rate>0&&f.rate<minimum.hour)t+=`　⚠ 低於所選月份最低工資 ${minimum.hour}`;if(!h&&f.base>0&&wageBase(f)<minimum.month)t+=`　⚠ 低於所選月份最低工資 ${N(minimum.month)}`;}$('wageInfo').textContent=t;}
 function seniorityCalc(){const f=formEmp();const refX=refXFor(f,curYM());
@@ -3188,7 +3208,7 @@ function seniorityCalc(){const f=formEmp();const refX=refXFor(f,curYM());
 
 function openEmp(id){
   buildGradeOptions();const e=id?datedSalary(emp(id),curYM()):null;
-  $('e_salarySchedule').hidden=!e;$('e_salaryMonth').value='';
+  $('e_salaryMonth').value=$('e_salaryAmount').value='';$('e_salaryDetails').open=false;
   renderStaffSalaryHistory(e);staffFeedback('');
   $('empModalTitle').textContent=e?'編輯員工':'新增員工';$('e_id').value=e?e.id:'';
   const g=(k,d='')=>e?(e[k]??d):d;
@@ -3210,7 +3230,7 @@ function openEmp(id){
   const T=sc.tpl||{type:'work'};$('sc_t_type').value=T.type||'work';SC_F.forEach(([x,k])=>$('sc_t_'+x).value=T[k]||'');applyTpl();
   $('e_brkMin').value=e&&+e.brkMin?e.brkMin:'';$('e_brkAfter').value=e&&+e.brkAfter?e.brkAfter:'';
   $('e_lateUnit').value=g('lateUnit',String(state.settings.absUnit??30));renderFixedItems((e&&e.fixedItems)||[]);
-  insCalc();wageHint();seniorityCalc();$('empModal').classList.add('on');}
+  refreshStaffSalaryEditor();insCalc();wageHint();seniorityCalc();$('empModal').classList.add('on');}
 /* 快速排班：勾選的日子套用「快速」列 */
 const SC_F=[['s','start'],['e','end'],['ss','sStart'],['se','sEnd'],['ws','wStart'],['we','wEnd']];
 function readSc(k){const o={type:$('sc_'+k+'_type').value};SC_F.forEach(([x,f])=>o[f]=$('sc_'+k+'_'+x).value);return o;}
@@ -3324,17 +3344,18 @@ function saveEmp(){
   const i=state.employees.findIndex(x=>x.id===id),old=state.employees[i];
   if((!old||$('e_hire').value)&&!payrollISODate(rec.hire)){staffFeedback('請填有效的到職日。');$('e_hire').focus();return;}
   const f=rec.payType==='hourly'?'rate':'base',label=f==='rate'?'時薪':'底薪';
-  if(!validFixedSalary(rec[f])){staffFeedback('請填大於 0 的'+label+'，不可空白或填 0。');$('e_'+f).focus();return;}
+  if((!old||rec.payType!==old.payType)&&!validFixedSalary(rec[f])){staffFeedback('請填大於 0 的'+label+'，不可空白或填 0。');$('e_'+f).focus();return;}
   if(old&&rec.payType!==old.payType&&(staffHasPayroll(id)||old.salaryChanges?.length)){
     staffFeedback('已有考勤、薪資或調薪紀錄，不能直接切換月薪／計時，以免舊月份改用另一種算法。');return;
   }
   if((!old||staffSameName(old.name)!==staffSameName(name))&&state.employees.some(e=>e.id!==id&&staffSameName(e.name)===staffSameName(name))&&
      !confirm('名冊已有同名員工。以姓名匯入考勤或投保名冊時，不能自動辨別；請先確認同名帳號如何對應。仍要儲存？'))return;
-  const desired=rec[f],displayed=old?datedSalary(old,curYM()):null;
-  const month=$('e_salaryMonth').value;
-  const changed=old&&rec.payType===old.payType&&(desired!==Number(displayed[f]||0)||!!month);
+  const amount=$('e_salaryAmount'),month=$('e_salaryMonth').value;
+  const changed=old&&rec.payType===old.payType&&(amount.value!==''||amount.validity.badInput);
+  const desired=changed?Number(amount.value):rec[f];
   let adjustment=null;
   if(changed){
+    if(amount.validity.badInput||!validFixedSalary(desired)){staffFeedback('請填大於 0 的調整後'+label+'。');amount.focus();return;}
     if(!salaryMonthKey(month)){staffFeedback('調整'+label+'請選生效月份。以該月 1 日起算。');$('e_salaryMonth').focus();return;}
     if(rec.hire&&month<rec.hire.slice(0,7)){staffFeedback('生效月份不可早於到職月份。');return;}
     if(rec.leave&&month>rec.leave.slice(0,7)){staffFeedback('生效月份不可晚於離職月份。');return;}
@@ -3345,10 +3366,12 @@ function saveEmp(){
       if(payExtras(old)!==payExtras(rec)){staffFeedback('請把全勤、津貼、定額加班費或固定加減項的變更另行儲存；它們不會跟著底薪／時薪生效。');return;}
       const next=(old.salaryChanges||[]).filter(x=>x.field===f&&x.month>month).map(x=>x.month).sort()[0];
       const chosen=minimumWageFor(month);
-      if(chosen&&(f==='rate'&&desired<chosen.hour||f==='base'&&clearlyFullTimeMonthly(rec,month)&&wageBase(rec)<chosen.month)){
+      if(chosen&&(f==='rate'&&desired<chosen.hour||f==='base'&&clearlyFullTimeMonthly(rec,month)&&wageBase({...rec,[f]:desired})<chosen.month)){
         staffFeedback(month+' 的'+label+'未達系統該年度最低工資檢查，請先核對正常工資。');return;
       }
-      if(!confirm(month+'-01 起 '+label+' '+N(before)+' → '+N(desired)+' 元'+(next?'（不覆蓋 '+next+' 起的設定）':'')+'。只套用到適用月份的未確認薪資，不覆寫舊薪資單。確定儲存？'))return;
+      const replacing=(old.salaryChanges||[]).some(x=>x.field===f&&x.month===month);
+      const through=next?new Date(Date.UTC(+next.slice(0,4),+next.slice(5)-2,1)).toISOString().slice(0,7):'下次調薪前';
+      if(!confirm((replacing?'取代該月原有的調薪設定：':'新增調薪：')+month+'-01 起 '+label+' '+N(before)+' → '+N(desired)+' 元。適用 '+month+' 至 '+through+' 的未確認薪資，已確認不重算。確定儲存？'))return;
       adjustment={month,field:f,amount:desired,before};
     }
   }
@@ -6575,10 +6598,11 @@ function bootUI(){setPayDateDefault();$('hhOff').checked=state.settings.hourlyHo
   ['summerStart','summerEnd','winterStart','winterEnd'].forEach(k=>$('ss_'+k).value=(state.settings.seasons||{})[k]||'');renderActive();resetIdle();
   renderProtectionStatus();}
 $('holidayList').addEventListener('change',()=>{state.settings.holidays=$('holidayList').value;addLog('修改國定假日清單','');save();renderActive();toast('已更新假日清單');});
-$('e_payType').addEventListener('change',wageHint);$('e_rate').addEventListener('input',wageHint);
+$('e_payType').addEventListener('change',()=>{refreshStaffSalaryEditor();wageHint();});
+$('e_salaryMonth').addEventListener('input',refreshStaffSalaryEditor);
 ['summerStart','summerEnd','winterStart','winterEnd'].forEach(k=>{const el=$('ss_'+k);
   el.addEventListener('change',()=>{state.settings.seasons=Object.assign({},state.settings.seasons,{[k]:el.value});addLog('修改寒暑假期間',k+' → '+el.value);save();renderActive();toast('已更新寒暑假期間');});});
-['e_base','e_rate','e_salaryMonth','e_summer','e_perfect','e_wagePerfect','e_wageSummer'].forEach(id=>$(id).addEventListener('input',wageHint));
+['e_base','e_rate','e_summer','e_perfect','e_wagePerfect','e_wageSummer'].forEach(id=>$(id).addEventListener('input',wageHint));
 ['e_hire','e_leave','e_leaveSystem'].forEach(id=>$(id).addEventListener('change',seniorityCalc));
 ['pYear','pMonth'].forEach(id=>$(id).addEventListener('change',()=>{setPayDateDefault();alignArchiveMonthPicker();renderActive();}));
 $('payDate').addEventListener('change',ev=>setPayrollPlannedDate(ev.target.value));
