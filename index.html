@@ -697,7 +697,9 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <details id="premiumEnrollmentSection" class="history-status">
         <summary>匯入投保名冊（只補當月級距，不是帳單）</summary>
         <p>選擇已整理的名冊 JSON，先預覽，再儲存可比對的員工。不同名、同名或已存在不同資料不會改動。不會上傳原始名冊，姓名只用來比對。</p>
-        <label class="btn ghost sm">選擇名冊 JSON <input type="file" id="premiumEnrollmentFile" accept=".json,application/json"></label>
+        <button type="button" class="btn ghost sm" id="premiumEnrollmentPick" aria-describedby="premiumEnrollmentStatus">選擇名冊 JSON</button>
+        <input type="file" id="premiumEnrollmentFile" accept=".json,application/json" hidden>
+        <p id="premiumEnrollmentStatus" role="status" aria-live="polite"></p>
         <div id="premiumEnrollmentPreview" aria-live="polite"></div>
         <button type="button" class="btn primary sm" id="premiumEnrollmentApply" hidden>確認寫入本月投保名冊</button>
       </details>
@@ -5181,6 +5183,7 @@ let premiumDraft=null,premiumGeneration=0,enrollmentDraft=null;
 function clearPremiumDraft(){
   premiumGeneration++;premiumDraft=null;enrollmentDraft=null;
   $('premiumEnrollmentPreview')?.replaceChildren();
+  enrollmentNotice('');
   if($('premiumEnrollmentApply'))$('premiumEnrollmentApply').hidden=true;
   $('premiumPreview')?.replaceChildren();
   if($('premiumApply'))$('premiumApply').hidden=true;
@@ -5241,7 +5244,7 @@ function renderPremiumPanel(){
   const list=premiumPeople($('premiumMonth').value);
   historicalOptions($('premiumPerson'),list.map(x=>[x.id,x.name]));
   $('premiumTemplate').disabled=!list.length;$('premiumFile').disabled=!list.length||!sec.key;
-  $('premiumEnrollmentFile').disabled=!list.length||!sec.key;
+  if(!$('premiumEnrollmentStatus').textContent)enrollmentNotice(enrollmentBlocker()||'選好檔案後，這裡會顯示讀取結果。');
   $('premiumKeyHelp').hidden=!!sec.key;
   $('premiumRoster').innerHTML=list.length?'<div class="tbl-wrap"><table class="data"><thead><tr><th>員工</th><th>雇主保費</th><th>金額來源</th></tr></thead><tbody>'+
     list.map(x=>{const v=x.record.employerPremium;return '<tr><td>'+esc(x.name)+'</td><td>'+(validEmployerPremium(v)?N(premiumFields.reduce((n,k)=>n+v[k],0)):'—')+'</td><td>'+(v?.kind==='actual'?'帳單核對':v?.kind==='estimate'?'試算':'未記錄')+'</td></tr>';}).join('')+
@@ -5365,23 +5368,46 @@ $('premiumTemplate').onclick=()=>{
   if(!rows.length)return;
   dl(new Blob(['\ufeff月份,姓名,勞保雇主負擔,就保雇主負擔,職災雇主負擔,健保雇主負擔\r\n'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}),'百宏雇主保費核對_'+ym+'.csv');
 };
+function enrollmentNotice(message){
+  $('premiumEnrollmentStatus').textContent=message;
+}
+function enrollmentBlocker(){
+  if(!sec.key||!payrollOutputSessionReady())return '請先解鎖薪資帳冊，再匯入名冊。';
+  if(!validArchiveMonth($('premiumMonth').value))return '沒有可選的月份。本功能只寫入當月已有已確認薪資的員工；請勿為了匯入而確認未核對的薪資。';
+  return '';
+}
+$('premiumEnrollmentPick').onclick=()=>{
+  const reason=enrollmentBlocker();
+  if(reason){enrollmentNotice(reason);return;}
+  $('premiumEnrollmentFile').click();
+};
 $('premiumEnrollmentFile').onchange=async ev=>{
   const f=ev.target.files?.[0];ev.target.value='';
   enrollmentDraft=null;$('premiumEnrollmentApply').hidden=true;$('premiumEnrollmentPreview').replaceChildren();
-  if(!f||!premiumPanelActive())return;
-  if(f.size>256*1024){premiumNotice('名冊檔太大。請選擇已整理的單月 JSON。');return;}
+  if(!f)return;
+  const fail=message=>{enrollmentNotice(message);premiumNotice(message);};
+  const blocked=enrollmentBlocker();
+  if(blocked||!premiumPanelActive()){fail(blocked||'請回到保費核對再試一次。');return;}
+  if(f.size>256*1024){fail('名冊檔太大。請選擇已整理的單月 JSON。');return;}
+  enrollmentNotice('正在讀取名冊…');
   const ym=$('premiumMonth').value,gen=++premiumGeneration;
   try{
     const raw=await f.text();
     if(!premiumPanelActive()||ym!==$('premiumMonth').value||gen!==premiumGeneration)return;
-    const R=window.BhcsEnrollmentImport,rows=R.parse(raw,ym),plan=R.plan(state,ym,rows);
+    const R=window.BhcsEnrollmentImport;
+    if(!R)throw Error('名冊功能未載入。請按 Ctrl＋F5 重新整理後再試。');
+    const rows=R.parse(raw,ym),plan=R.plan(state,ym,rows);
     enrollmentDraft={rows,plan,ym,gen};
     $('premiumEnrollmentPreview').innerHTML='<p>來源 '+esc(rows[0].evidence.sourceMonth)+'，帶入 '+esc(ym)+'。以下尚未寫入。</p>'+
       '<div class="tbl-wrap"><table class="data"><thead><tr><th>員工</th><th>勞保</th><th>就保</th><th>職災</th><th>健保</th><th>處理</th></tr></thead><tbody>'+
       plan.map(x=>'<tr><td>'+esc(x.name)+'</td>'+['labor','employment','accident'].map(k=>'<td>'+N(x.evidence[k])+'</td>').join('')+
         '<td>'+(x.evidence.healthCandidate?'候選 '+N(x.evidence.healthCandidate):'待核對')+'</td><td>'+esc(x.result)+'</td></tr>').join('')+'</tbody></table></div>';
-    $('premiumEnrollmentApply').hidden=!plan.some(x=>x.result==='可寫入');
-  }catch(e){if(gen===premiumGeneration)premiumNotice(e.message);}
+    const n=plan.filter(x=>x.result==='可寫入').length;
+    $('premiumEnrollmentApply').hidden=!n;
+    const allExisting=plan.every(x=>x.result.includes('不重複寫入'));
+    enrollmentNotice(n?'已讀取 '+plan.length+' 筆，可寫入 '+n+' 筆；請核對下方預覽。':
+      allExisting?'這份名冊已登記，不需再匯入。':'名冊已讀取，但這次沒有可寫入的員工；原因列在下方「處理」欄。');
+  }catch(e){if(gen===premiumGeneration)fail(e.message||'無法讀取這份名冊。');}
 };
 $('premiumEnrollmentApply').onclick=async()=>{
   const d=enrollmentDraft,btn=$('premiumEnrollmentApply');
@@ -5401,8 +5427,9 @@ $('premiumEnrollmentApply').onclick=async()=>{
       savedOK();schedulePush();return valid.length;
     });
     clearPremiumDraft();renderHistoryLookup();renderPremiumPanel();
-    premiumNotice('已登記 '+n+' 筆 '+d.ym+' 投保名冊，未修改員工設定、薪資單或帳單。');
-  }catch(e){premiumNotice(e.message);}
+    const message='已登記 '+n+' 筆 '+d.ym+' 投保名冊，未修改員工設定、薪資單或帳單。';
+    enrollmentNotice(message);premiumNotice(message);
+  }catch(e){enrollmentNotice(e.message);premiumNotice(e.message);}
   finally{btn.disabled=false;}
 };
 $('premiumFile').onchange=async event=>{

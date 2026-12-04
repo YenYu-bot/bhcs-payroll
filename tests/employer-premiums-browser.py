@@ -85,24 +85,32 @@ def check(b,url,width):
     official={'kind':'bhcs-enrollment-v1','sourceMonth':'2026-05','month':'2026-06',
               'rows':[{'name':'合成甲','labor':12540,'employment':12540,'accident':29500,'healthCandidate':None}]}
     def upload_roster(month):
-        p.locator('#premiumEnrollmentFile').set_input_files({'name':'test.json','mimeType':'application/json',
+        with p.expect_file_chooser() as chooser:
+            p.locator('#premiumEnrollmentPick').click()
+        chooser.value.set_files({'name':'test.json','mimeType':'application/json',
             'buffer':json.dumps({**official,'month':month}).encode()})
     upload_roster('2026-07')
     expect(p.locator('#premiumEnrollmentApply')).to_be_hidden()
-    expect(p.locator('#premiumMessage')).to_contain_text('月份不符')
+    expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('月份不符')
+    with p.expect_file_chooser() as chooser:
+        p.locator('#premiumEnrollmentPick').click()
+    chooser.value.set_files({'name':'original.xls','mimeType':'application/vnd.ms-excel','buffer':b'not json'})
+    expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('不是薪資備份或原始 Excel')
     upload_roster('2026-06')
+    expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('可寫入 1 筆')
     expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('待核對')
     expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('可寫入')
     target="state.months['2026-06'].synthetic"
     assert p.evaluate(target+".employerEnrollment===undefined")
     p.locator('#premiumEnrollmentApply').click()
-    expect(p.locator('#premiumMessage')).to_contain_text('已登記 1 筆')
+    expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('已登記 1 筆')
     assert p.evaluate(target+".employerEnrollment.healthCandidate") is None
     assert p.evaluate(target+".employerEnrollment.labor")==12540
     assert p.evaluate(target+".employerPremium.kind")=='actual'
     assert p.evaluate("JSON.stringify("+target+".snapshot)")==snapshot
     upload_roster('2026-06')
     expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('不重複寫入')
+    expect(p.locator('#premiumEnrollmentStatus')).to_contain_text('已登記，不需再匯入')
     expect(p.locator('#premiumEnrollmentApply')).to_be_hidden()
     assert not errors,errors
     c.close()
