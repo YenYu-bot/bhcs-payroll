@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+(async()=>{
+  const dir=path.join(__dirname,'../archive-test');
+  const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+  const code=fs.readFileSync(path.join(dir,'smoke.mjs'),'utf8');
+  assert.match(html,/<meta name="robots" content="noindex,nofollow">/);
+  assert.match(code,/payroll-archive-smoke\/v1/);
+  assert.doesNotMatch(code,/payroll-month-archives\/v1|getDownloadURL/);
+  const production=fs.readFileSync(path.join(dir,'../payroll-archive/storage.mjs'),'utf8');
+  assert.doesNotMatch(production,/getDownloadURL/);
+  const {syntheticFileHasDownloadToken,checkSmokeDownloadToken}=await import('../archive-test/token-check.mjs');
+  assert.equal(syntheticFileHasDownloadToken({downloadTokens:'synthetic-only'}),true);
+  assert.equal(syntheticFileHasDownloadToken({metadata:{firebaseStorageDownloadTokens:'synthetic-only'}}),true);
+  assert.equal(syntheticFileHasDownloadToken({downloadTokens:[]}),false);
+  const user={uid:'synthetic',getIdToken:async()=>'synthetic-auth'};
+  const file={bucket:'bhcs-payroll.firebasestorage.app',fullPath:'payroll-archive-smoke/v1/synthetic/example-v1.json'};
+  let calls=0;
+  const request=async(url,options)=>{
+    calls++;
+    assert.equal(new URL(url).search,'');
+    assert.equal(options.headers.Authorization,'Firebase synthetic-auth');
+    assert.match(url,/payroll-archive-smoke%2Fv1/);
+    return {ok:true,json:async()=>({downloadTokens:'synthetic-only'})};
+  };
+  assert.equal(await checkSmokeDownloadToken(file,user,request),true);
+  assert.equal(await checkSmokeDownloadToken({...file,fullPath:'payroll-archive-smoke/v1/other/example-v1.json'},user,request),null);
+  assert.equal(await checkSmokeDownloadToken({...file,bucket:'bhcs-leave.firebasestorage.app'},user,request),null);
+  assert.equal(await checkSmokeDownloadToken({...file,fullPath:'payroll-month-archives/v1/2026-12/example.json'},user,request),null);
+  assert.equal(calls,1);
+  assert.equal(await checkSmokeDownloadToken(file,user,async()=>({ok:false})),null);
+  assert.equal(await checkSmokeDownloadToken(file,user,async()=>{throw Error('offline');}),null);
+  console.log('PASS synthetic-only token presence check, noindex, and no sharing URLs.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
