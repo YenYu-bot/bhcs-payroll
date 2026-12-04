@@ -40,12 +40,15 @@ def check(browser, url, width):
     page.locator('#payCostPerson').select_option('a')
     expect(page.locator('#payCostSummary')).to_contain_text('72,000')
     expect(page.locator('#payCostSummary')).not_to_contain_text('900,000')
-    page.locator('#payCostLabor').fill('1000');page.locator('#payCostHealth').fill('250')
-    expect(page.locator('#payCostResult')).to_contain_text('77,570')
+    expect(page.locator('#payCostSummary')).to_contain_text('尚未核對')
+    expect(page.locator('#payCostLabor')).to_have_count(0)
+    page.locator('[data-next-premium]').click()
+    expect(page.locator('#premiumMonth')).to_have_value('2020-01')
+    expect(page.locator('#premiumPerson')).to_have_value('a')
     nav.locator('[data-v=emp]').click()
     expect(page.locator('#payCostSummary')).to_be_empty()
     nav.locator('[data-v=history]').click()
-    expect(page.locator('#payCostLabor')).to_have_value('')
+    expect(page.locator('#payCostLabor')).to_have_count(0)
     page.evaluate("""async()=>{
       const uid='mock',account={uid,emailVerified:true};
       setCloudUser(account);cloud.auth={currentUser:account};

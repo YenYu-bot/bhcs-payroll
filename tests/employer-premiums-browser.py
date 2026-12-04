@@ -42,7 +42,7 @@ def check(b,url,width):
     expect(p.locator('#premiumRoster')).to_contain_text('試算')
     tab('annual').click()
     expect(p.locator('#payCostSummary')).to_contain_text('42,232')
-    expect(p.locator('#payCostSummary')).to_contain_text('含試算')
+    expect(p.locator('#payCostSummary')).to_contain_text('部分金額仍為試算')
     tab('premiums').click()
     def upload(data):
         p.locator('#premiumFile').set_input_files({'name':'test.csv','mimeType':'text/csv','buffer':('月份,姓名,勞保雇主負擔,就保雇主負擔,職災雇主負擔,健保雇主負擔\n'+data).encode()})
@@ -57,7 +57,7 @@ def check(b,url,width):
     expect(p.locator('#premiumSaveEstimate')).to_be_disabled()
     tab('annual').click()
     expect(p.locator('#payCostSummary')).to_contain_text('42,303')
-    expect(p.locator('#payCostSummary')).to_contain_text('帳單核對')
+    expect(p.locator('#payCostSummary')).to_contain_text('帳單已核對')
     checks=p.evaluate("""()=>{const r=state.months['2026-06'].synthetic;return [
       JSON.stringify(r.snapshot),!!storeGet(ENCKEY),storeGet(KEY),
       monthArchivePayload(state,'2026-06').people[0].record.employerPremium.kind,
