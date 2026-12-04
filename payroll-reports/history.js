@@ -23,6 +23,7 @@ function summary(months){
     premiums,combinedCost:cost+premiums,costStatus,missingPension};
 }
 function annual(state,year,archiveMonths=new Map()){
+  const histories=new Map((state.employees||[]).map(e=>[e.id,e.insuranceGradeHistory]));
   const byId=new Map();
   for(const ym of [...new Set([...Object.keys(state.months||{}),...archiveMonths.keys()])].filter(ym=>monthKey(ym)&&ym.slice(0,4)===year).sort()){
     const local=people(state,ym),localIds=new Set(local.map(x=>x.id));
@@ -30,7 +31,8 @@ function annual(state,year,archiveMonths=new Map()){
     for(const {id,name,record,values} of [...local,...archived]){
       const p=byId.get(id)||{id,name,months:[]};
       p.name=name;
-      p.months.push({ym,...(record?monthlyValues(record.snapshot,record.employerPremium):values),source:record?'帳冊':'雲端封存'});
+      const stale=record&&root.BhcsInsuranceHistory?.estimateNeedsReview(record,histories.get(id),ym);
+      p.months.push({ym,...(record?monthlyValues(record.snapshot,stale?null:record.employerPremium):values),...(stale?{premiumStale:true}:{}),source:record?'帳冊':'雲端封存'});
       byId.set(id,p);
     }
   }
@@ -41,7 +43,7 @@ function monthlyValues(s,premium){
     ?{kind:premium.kind,total:premium.labor+premium.employment+premium.accident+premium.health}:null;
   return {gross:s.gross,ded:s.totalDed,net:s.net,pension:amount(s.pensionEr),...(p?{premium:p}:{})};
 }
-function archivedSummary(archive){return archive.people.map(x=>({id:x.id,name:x.name||'姓名未記錄',values:monthlyValues(x.record.snapshot,x.record.employerPremium)}));}
+function archivedSummary(archive){return archive.people.map(x=>({id:x.id,name:x.name||'姓名未記錄',values:monthlyValues(x.record.snapshot,x.record.employerPremiumReview?null:x.record.employerPremium)}));}
 function withVerifiedInsurance(report,labor,health){
   if(!report||report.missingPension.length||[labor,health].some(x=>typeof x!=='string'||!/^\d+$/.test(x)||!Number.isSafeInteger(Number(x))))return null;
   const total=report.knownCost+Number(labor)+Number(health);

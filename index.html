@@ -715,6 +715,14 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         </section>
         <section>
           <h4>2｜帳單還沒到？先試算</h4>
+          <details class="history-status">
+            <summary>設定全班共用的職災費率</summary>
+            <p>依投保單位帳單填本年度的費率。若年度內費率不同，請以當月帳單為準。</p>
+            <div class="wb-controls">
+              <label>本年度職災費率（%） <input id="premiumCompanyRate" inputmode="decimal" maxlength="8"></label>
+              <button type="button" class="btn ghost sm" id="premiumCompanyApply">儲存年度參考費率</button>
+            </div>
+          </details>
           <p>依該月確定的投保級距、日數和職災費率試算。未投保才填 0；不要填員工自付額。補充保費另行對帳。</p>
           <div class="wb-controls">
             <label>員工 <select id="premiumPerson"></select></label>
@@ -727,6 +735,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
           </div>
           <datalist id="premiumTiersLabor"></datalist><datalist id="premiumTiersEmployment"></datalist><datalist id="premiumTiersAccident"></datalist><datalist id="premiumTiersHealth"></datalist>
           <p class="history-kicker">目前試算支援 2026 年單一級距、勞／就／災保日數相同的情況。<a href="https://www.bli.gov.tw/0102606.html" target="_blank" rel="noopener noreferrer">勞保局</a> · <a href="https://www.nhi.gov.tw/ch/cp-19418-9eefb-2576-1.html" target="_blank" rel="noopener noreferrer">健保署</a></p>
+          <p id="premiumGradeSource" class="history-status" data-tone="missing"></p>
           <p id="premiumEstimate" class="history-status" data-tone="missing" role="status"></p>
           <button type="button" class="btn primary" id="premiumSaveEstimate" disabled>儲存試算至年度成本</button>
         </section>
@@ -871,6 +880,14 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         </div>
         <label class="chk" style="margin-top:8px"><input type="checkbox" id="e_insAuto" checked> 到職／離職月份，勞保、勞退依投保日數、健保依月底在保自動調整</label>
         <div class="calcbox" id="insCalcBox">選擇級距後自動帶出自付金額</div>
+        <div class="f" style="margin-top:12px"><b>保費查詢的級距生效紀錄</b>
+          <p class="hint">請填投保通知上的實際生效日。調整勞保、健保級距時各自登記；首次可用目前選取的級距補登已核對的日期。不會回寫已確認薪資單。</p>
+          <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+            <label>勞保級距生效日 <input type="date" id="e_laborEffective"></label>
+            <label>健保級距生效日 <input type="date" id="e_healthEffective"></label>
+          </div>
+          <details><summary>查看已記錄的級距</summary><ul id="e_insuranceTimeline"></ul></details>
+        </div>
       </fieldset>
 
       <fieldset class="fieldset">
@@ -1064,6 +1081,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <script src="payroll-reports/annual-attendance.js"></script>
 <script src="payroll-reports/history.js"></script>
 <script src="payroll-reports/employer-premiums.js"></script>
+<script src="payroll-reports/insurance-history.js"></script>
 <link rel="stylesheet" href="payroll-reports/history-ui.css">
 <script>
 "use strict";
@@ -3091,6 +3109,7 @@ function openEmp(id){
   $('e_pensionWage').value=e&&+e.pensionWage?e.pensionWage:'';$('e_pensionSelf').value=e&&+e.pensionSelf?e.pensionSelf:'';
   $('e_priorUsed').value=e&&+e.priorUsed?e.priorUsed:'';
   $('e_laborGrade').value=g('laborGrade','none');$('e_healthGrade').value=g('healthGrade','none');$('e_healthDeps').value=g('healthDeps',0);
+  renderEmployeeInsuranceHistory(e);
   $('e_fullTimeMonthly').checked=e?.fullTimeMonthly===true;
   $('e_wagePerfect').checked=e?e.wagePerfect!==false:true;$('e_wageSummer').checked=e?e.wageSummer!==false:true;$('e_insAuto').checked=e?e.insAuto!==false:true;
   $('e_leaveSystem').value=g('leaveSystem',state.settings.leaveDefault||'cal');$('e_yearEnd').value=g('yearEnd','pay');$('e_sickPolicy').value=g('sickPolicy','prorate');
@@ -3111,6 +3130,32 @@ function applyTpl(){const T=readSc('t');let all=true;
     [['type','type'],...SC_F].forEach(([x,f])=>{const el=$('sc_'+k+'_'+x);if(on)el.value=T[f]||(x==='type'?'work':'');el.disabled=on;el.classList.toggle('sc-locked',on);});}
   $('sc_all').checked=all;}
 function closeEmp(){$('empModal').classList.remove('on');}
+function renderEmployeeInsuranceHistory(e){
+  const box=$('e_insuranceTimeline');
+  if(!box)return;
+  $('e_laborEffective').value=$('e_healthEffective').value='';
+  const kind={labor:'勞保',health:'健保'};
+  const gradeLabel=v=>v==='none'?'不投保':v==='custom'?'自訂扣款（級距未知）':N(Number(v))+' 元';
+  const rows=Object.entries(e?.insuranceGradeHistory||{}).flatMap(([k,entries])=>
+    (kind[k]&&Array.isArray(entries)?entries:[]).map(x=>'<li>'+kind[k]+'｜'+esc(x.from)+'｜'+esc(gradeLabel(x.grade))+'</li>'));
+  box.innerHTML=rows.length?rows.join(''):'<li>尚未登記生效日，不能從最新級距推回舊月份。</li>';
+}
+function employeeInsuranceEdits(old,rec){
+  const api=window.BhcsInsuranceHistory;
+  if(!api)return null;
+  const changes={};
+  for(const [k,label] of [['labor','勞保'],['health','健保']]){
+    const grade=rec[k+'Grade'],from=$('e_'+k+'Effective').value;
+    const prev=old?.[k+'Grade']??'none';
+    if(old&&String(prev)!==String(grade)&&!from)throw Error('請填寫'+label+'級距的生效日。');
+    if(!from)continue;
+    const exists=old?.insuranceGradeHistory?.[k]?.find(x=>x.from===from);
+    if(exists&&exists.grade!==grade&&!confirm(label+' '+from+' 已有級距紀錄。確認要更正這一天？'))throw Error('已取消更正，未儲存員工資料。');
+    changes[k]={from,grade,replace:!!exists};
+  }
+  if(!Object.keys(changes).length)return null;
+  return api.update(old?.insuranceGradeHistory,changes,new Date().toISOString());
+}
 function saveEmp(){
   const name=$('e_name').value.trim();if(!name){toast('請輸入姓名');return;}
   const num=id=>{const v=$(id).value;return v===''?0:+v;};
@@ -3126,8 +3171,16 @@ function saveEmp(){
     sickPolicy:$('e_sickPolicy').value,voidPersonal:$('e_voidPersonal').checked,lateePolicy:$('e_lateePolicy').value,lateGrace:($('e_lateGrace').value===''?15:+$('e_lateGrace').value),
     brkMin:num('e_brkMin'),brkAfter:num('e_brkAfter'),lateUnit:$('e_lateUnit').value,lateFallback:$('e_lateFallback').value,fixedItems:readFixedItems(),
     sched:Object.assign({tpl:readSc('t')},Object.fromEntries([0,1,2,3,4,5,6].map(i=>{applyTpl();return ['d'+i,Object.assign(readSc('d'+i),{useTpl:$('sc_d'+i+'_use').checked})];})))};
-  const i=state.employees.findIndex(x=>x.id===id);addLog(i>=0?'修改員工資料':'新增員工',empDiff(i>=0?state.employees[i]:null,rec),'',null);
+  const i=state.employees.findIndex(x=>x.id===id),old=state.employees[i];
+  let grades;
+  try{grades=employeeInsuranceEdits(old,rec);}catch(e){toast(e.message);return;}
+  if(grades||old?.insuranceGradeHistory)rec.insuranceGradeHistory=grades?.history??old.insuranceGradeHistory;
+  addLog(i>=0?'修改員工資料':'新增員工',empDiff(i>=0?state.employees[i]:null,rec),'',null);
   if(i>=0){rec.leaveWageBases=state.employees[i].leaveWageBases;rec.calendarPlans=state.employees[i].calendarPlans;rec.annualReserve=state.employees[i].annualReserve;state.employees[i]=rec;}else state.employees.push(rec);state.log[state.log.length-1].emp=name;
+  for(const change of grades?.edits||[]){
+    const {k,entry,old:oldGrade}=change,label=k==='labor'?'勞保':'健保';
+    addLog('登記'+label+'級距生效日',entry.from+'：'+(oldGrade?oldGrade+' → ':'')+entry.grade,entry.from.slice(0,7),id);
+  }
   save();renderEmp();closeEmp();toast('已儲存 '+name);}
 function delEmp(id){const e=emp(id);if(!confirm('確定刪除「'+e.name+'」？所有月份的資料都會一併刪除。'))return;
   addLog('刪除員工',e.name);state.employees=state.employees.filter(x=>x.id!==id);Object.values(state.months).forEach(M=>delete M[id]);save();renderEmp();toast('已刪除');}
@@ -4476,13 +4529,18 @@ function ovRow(e,label,unit){if(label===ANNUAL_YEAR_CLAW_LABEL)return '<tr><td>'
 function setOv(label,v){const m=mrec(ovEmpId);if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL,ANNUAL_YEAR_CLAW_LABEL].includes(label))return;if(v===''){delete m.overrides[label];addLog('恢復自動計算',label,curYM(),ovEmpId);}else{m.overrides[label]=+v;addLog('手動修改',label+' → '+v,curYM(),ovEmpId);}save();
   const c=compute(emp(ovEmpId));$('ovSummary').innerHTML=`實發金額 <b style="color:var(--pos)">NT$ ${N(c.net)}</b>　·　尚未確認`;}
 function clearOv(){const m=mrec(ovEmpId);if(m.confirmed)return;m.overrides={};addLog('全部恢復自動計算','',curYM(),ovEmpId);save();renderOv();toast('已恢復自動計算');}
+function insuranceMonthEvidence(e,ym){
+  const api=typeof window==='object'?window.BhcsInsuranceHistory:null;
+  return api?.capture(e?.insuranceGradeHistory,ym)||null;
+}
 function setConfirm(id,on){const e=emp(id),ym=curYM();
   if(!e)return false;const member=payrollMonthMember(e,ym);
   if(on&&!member.include){toast('此員工本月沒有應核算的薪資，不須確認');return false;}
   if(on&&member.conflict){toast(member.reason);return false;}
   const m=mrec(id,ym);
   if(on){if(m.confirmed)return !!m.snapshot;const c=computeLive(e,ym,m);if(c.settlementBlocked){toast((c.leavePayrollBlocks||[])[0]||'缺少經核對的原年度工資基準，不能確認薪資');return false;}if(c.pendingReviews){toast(e.name+' 還有 '+c.pendingReviews+' 項待審核，審核完才能確認');return false;}const leaveBlock=leaveCloseBlock(ym);if(leaveBlock){toast(leaveBlock);return false;}
-    m.snapshot=JSON.parse(JSON.stringify({...c,payrollPlannedDate:payrollPlannedDate(curYM()),payrollIdentity:{name:e.name,role:e.role||''}}));m.confirmed=true;m.confirmedAt=new Date().toISOString();m.actualPayrollPayment=null;addLog('確認薪資單','核定 '+N(c.net)+'；預定發薪日 '+(m.snapshot.payrollPlannedDate||'未記錄'),curYM(),id);addLog('確認時核對正式假單','伺服器查核 '+new Date(leaveCloseCheck.at).toISOString()+'；未處理 0 筆',ym,id);}
+    const gradeEvidence=insuranceMonthEvidence(e,ym);
+    m.snapshot=JSON.parse(JSON.stringify({...c,...(gradeEvidence?{employerInsuranceTiers:gradeEvidence}:{}),payrollPlannedDate:payrollPlannedDate(curYM()),payrollIdentity:{name:e.name,role:e.role||''}}));m.confirmed=true;m.confirmedAt=new Date().toISOString();m.actualPayrollPayment=null;addLog('確認薪資單','核定 '+N(c.net)+'；預定發薪日 '+(m.snapshot.payrollPlannedDate||'未記錄'),curYM(),id);addLog('確認時核對正式假單','伺服器查核 '+new Date(leaveCloseCheck.at).toISOString()+'；未處理 0 筆',ym,id);}
   else{if(payrollActualDate(m)){toast('已有實際發薪紀錄。若該日期是誤登，請先更正或清除日期；已發薪資料請勿直接取消確認');return false;}m.confirmed=false;m.snapshot=null;m.confirmedAt='';m.actualPayrollPayment=null;addLog('取消確認','',curYM(),id);}
   save();toast(on?'已確認並鎖定 '+e.name:'已取消確認 '+e.name);return true;}
 function confirmOv(){const m=mrec(ovEmpId);if(setConfirm(ovEmpId,!m.confirmed)!==false)closeOv();}
@@ -4738,7 +4796,7 @@ function askPass(title){if(sec.locked)return Promise.resolve(null);return new Pr
 function addLog(action,detail,ym,eid){if(sec.locked||persistence.freezeCount)return;if(!state.log)state.log=[];
   state.log.push({t:new Date().toISOString(),action,detail:String(detail||''),ym:ym||'',emp:eid?((emp(eid)||{}).name||eid):''});
   if(state.log.length>3000)state.log=state.log.slice(-3000);}
-const EMP_FIELDS={brkMin:'休息扣除(分)',lateUnit:'特休抵扣單位',lateFallback:'特休不足處理',base:'底薪',rate:'時薪',perfect:'全勤獎金',summer:'暑期津貼',otFixed:'定額加班費',labor:'勞保自付',health:'健保自付',meal:'伙食代扣',pensionSelf:'勞退自提%',pensionWage:'勞退提繳工資',
+const EMP_FIELDS={brkMin:'休息扣除(分)',lateUnit:'特休抵扣單位',lateFallback:'特休不足處理',base:'底薪',rate:'時薪',perfect:'全勤獎金',summer:'暑期津貼',otFixed:'定額加班費',labor:'勞保自付',health:'健保自付',meal:'伙食代扣',pensionSelf:'勞退自提%',pensionWage:'勞退提繳工資',laborGrade:'勞保級距',healthGrade:'健保級距',
   fullTimeMonthly:'全時月薪契約已核對',hire:'到職日',leave:'離職日',leaveSystem:'特休制度',yearEnd:'年度終結',priorUsed:'啟用前已休',sickPolicy:'病假全勤',voidPersonal:'事假取消全勤',lateePolicy:'遲到處理',lateGrace:'遲到寬限',ptRatio:'部分工時比例',hourBasis:'工時依據',wagePerfect:'全勤計入工資',wageSummer:'暑期計入工資'};
 function empDiff(a,b){if(!a)return '新增員工';const out=[];for(const k in EMP_FIELDS){const x=a[k]??'',y=b[k]??'';if(String(x)!==String(y))out.push(`${EMP_FIELDS[k]} ${x===''?'—':x} → ${y===''?'—':y}`);}
   if(JSON.stringify(a.sched||{})!==JSON.stringify(b.sched||{}))out.push('排班設定變更');if(JSON.stringify(a.fixedItems||[])!==JSON.stringify(b.fixedItems||[]))out.push('固定加減項：'+((b.fixedItems||[]).map(x=>x.name+(x.type==='add'?' +':' -')+x.amount).join('、')||'無'));return out.join('；')||'未變更';}
@@ -4868,7 +4926,8 @@ function monthArchivePayload(source,ym,created=new Date().toISOString(),members=
        !['gross','totalDed','net'].every(x=>Number.isFinite(row.snapshot[x]))){
       throw Error('本月仍有未確認或不完整的薪資單（'+(e?.name||'一位員工')+'），請先完成核對再封存。');
     }
-    return {id,name:String(row.snapshot.payrollIdentity?.name||e?.name||''),record:row};
+    const stale=(typeof window==='object'?window.BhcsInsuranceHistory:null)?.estimateNeedsReview(row,e?.insuranceGradeHistory,ym);
+    return {id,name:String(row.snapshot.payrollIdentity?.name||e?.name||''),record:stale?{...row,employerPremiumReview:true}:row};
   });
   const result={format:MONTH_ARCHIVE_KIND,version:1,ym,created,retainThrough:monthArchiveHold(ym,created),
     people,log:(source.log||[]).filter(x=>x.ym===ym)};
@@ -5040,7 +5099,9 @@ function clearPremiumDraft(){
   $('premiumPreview')?.replaceChildren();
   if($('premiumApply'))$('premiumApply').hidden=true;
   for(const id of Object.values(premiumInputs))if($(id))$(id).value='';
-  if($('premiumLabor'))delete $('premiumLabor').dataset.choice;
+  if($('premiumLabor')){delete $('premiumLabor').dataset.choice;delete $('premiumLabor').dataset.split;}
+  if($('premiumGradeSource'))$('premiumGradeSource').textContent='';
+  if($('premiumCompanyRate'))$('premiumCompanyRate').value='';
   if($('premiumMessage'))$('premiumMessage').textContent='';
 }
 function premiumNotice(text){$('premiumMessage').textContent=text;}
@@ -5052,13 +5113,17 @@ function premiumBasis(){
   }));
 }
 function renderPremiumEstimate(){
-  const e=window.BhcsEmployerPremiums?.estimate($('premiumMonth').value,premiumBasis());
+  const split=$('premiumLabor').dataset.split==='1';
+  const chosen=premiumBasis(),ym=$('premiumMonth').value,id=$('premiumPerson').value;
+  const tiers=window.BhcsInsuranceHistory?.pick(state.months[ym]?.[id],emp(id)?.insuranceGradeHistory,ym)?.tiers;
+  const mismatch=['labor','health'].some(k=>tiers?.[k]?.state==='known'&&chosen[k]!==tiers[k].value);
+  const e=split||mismatch?null:window.BhcsEmployerPremiums?.estimate(ym,chosen);
   const saved=state.months[$('premiumMonth').value]?.[$('premiumPerson').value]?.employerPremium;
   const msg=$('premiumEstimate');
   $('premiumSaveEstimate').disabled=!e||!$('premiumPerson').value||!sec.key||!payrollOutputSessionReady()||saved?.kind==='actual';
   msg.dataset.tone=e?'estimate':'missing';
   msg.textContent=saved?.kind==='actual'?'本月已有帳單核對，試算不會覆蓋實際金額。':
-    e?'雇主保費試算 '+N(e.total)+' 元｜勞保 '+N(e.labor)+'、就保 '+N(e.employment)+'、職災 '+N(e.accident)+'、健保 '+N(e.health):
+    split?'本月有月中級距異動或紀錄不一致，請用帳單核對。':mismatch?'填寫級距與已留存的當月紀錄不符，請核對級距或改用帳單。':e?'雇主保費試算 '+N(e.total)+' 元｜勞保 '+N(e.labor)+'、就保 '+N(e.employment)+'、職災 '+N(e.accident)+'、健保 '+N(e.health):
     '填寫這個月的投保資料後才會顯示試算。未支援的年度或特殊投保情形，請使用帳單。';
   return e;
 }
@@ -5079,6 +5144,10 @@ function renderPremiumPanel(){
     const list=$('premiumTiers'+id);
     if(list&&!list.options.length&&E?.tiers?.[k])list.replaceChildren(...E.tiers[k].map(v=>new Option(String(v),String(v))));
   }
+  const year=$('premiumMonth').value.slice(0,4);
+  const shared=state.settings.employerAccidentRates?.[year];
+  $('premiumCompanyRate').value=Number.isFinite(shared)?String(shared):'';
+  $('premiumCompanyApply').disabled=!sec.key||!year;
   prefillPremiumBasis();
   renderPremiumEstimate();
 }
@@ -5087,8 +5156,28 @@ function prefillPremiumBasis(){
   const field=$('premiumLabor');
   if(field.dataset.choice===choice)return;
   field.dataset.choice=choice;
-  const basis=state.months[$('premiumMonth').value]?.[$('premiumPerson').value]?.employerPremium?.basis;
-  for(const [k,id] of Object.entries(premiumInputs))$(id).value=Number.isFinite(basis?.[k])?String(basis[k]):'';
+  const ym=$('premiumMonth').value,id=$('premiumPerson').value,r=state.months[ym]?.[id],e=emp(id);
+  const api=window.BhcsInsuranceHistory;
+  const evidence=api?.pick(r,e?.insuranceGradeHistory,ym);
+  const basis=r?.employerPremium?.basis;
+  const msg=$('premiumGradeSource');
+  const labels={labor:'勞保',health:'健保'};
+  const hints=[];
+  for(const [k,inputId] of Object.entries(premiumInputs)){
+    const v=evidence?.tiers?.[k];
+    const savedDefault=k==='rate'?state.settings.employerAccidentRates?.[ym.slice(0,4)]:null;
+    const own=Number.isFinite(basis?.[k])?basis[k]:Number.isFinite(savedDefault)?savedDefault:null;
+    $(inputId).value=v?.state==='known'&&Number.isSafeInteger(v.value)?String(v.value):own!=null&&!['split','conflict'].includes(v?.state)?String(own):'';
+    if(!Object.hasOwn(labels,k))continue;
+    if(v?.state==='known')hints.push(labels[k]+'：'+(v.source||evidence.source)+'（'+v.from+' 生效）');
+    else if(v?.state==='split')hints.push(labels[k]+'：月中異動（'+v.dates.join('、')+'），請用帳單');
+    else if(v?.state==='conflict')hints.push(labels[k]+'：生效紀錄與確認快照不同，請依帳單核對');
+    else hints.push(labels[k]+'：沒有可確認的當月級距');
+  }
+  const split=Object.values(evidence?.tiers||{}).some(x=>x?.state==='split'||x?.state==='conflict');
+  field.dataset.split=split?'1':'';
+  msg.dataset.tone=hints.every(x=>x.includes('生效）'))?'ok':'missing';
+  msg.textContent=(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
 }
 $('premiumMonth').onchange=()=>{clearPremiumDraft();renderPremiumPanel();};
 $('premiumPerson').onchange=()=>{prefillPremiumBasis();renderPremiumEstimate();};
@@ -5112,7 +5201,7 @@ async function storeEmployerPremium(ym,rows,kind,basis){
       if(kind==='estimate'&&r.employerPremium?.kind==='actual')throw Error('試算不可取代已核對的帳單。');
       const record={...premiumClean(x),kind,at};
       if(!validEmployerPremium(record))throw Error('保費金額格式不符，未儲存。');
-      if(r.employerPremium?.kind===kind&&premiumFields.every(k=>r.employerPremium[k]===record[k]))continue;
+      if(r.employerPremium?.kind===kind&&premiumFields.every(k=>r.employerPremium[k]===record[k])&&(kind!=='estimate'||JSON.stringify(r.employerPremium.basis)===JSON.stringify(x.basis)))continue;
       if(kind==='estimate')record.basis=structuredClone(x.basis);
       r.employerPremium=record;updated++;
     }
@@ -5122,6 +5211,26 @@ async function storeEmployerPremium(ym,rows,kind,basis){
     savedOK();schedulePush();return updated;
   });
 }
+$('premiumCompanyApply').onclick=async()=>{
+  const ym=$('premiumMonth').value,year=ym.slice(0,4),raw=$('premiumCompanyRate').value.trim();
+  if(!premiumPanelActive()||!validArchiveMonth(ym)){premiumNotice('請先解鎖並選擇有效月份。');return;}
+  if(!/^\d+(\.\d{1,4})?$/.test(raw)||Number(raw)<=0||Number(raw)>100){premiumNotice('請填入帳單的職災費率百分比。');return;}
+  const value=Number(raw),generation=premiumGeneration,key=sec.key,salt=sec.salt;
+  if(value===state.settings.employerAccidentRates?.[year])return premiumNotice('這個年度已儲存相同的費率。');
+  $('premiumCompanyApply').disabled=true;
+  try{
+    await dataOp(async epoch=>{
+      if(!premiumPanelActive()||generation!==premiumGeneration||key!==sec.key||ym!==$('premiumMonth').value)throw Error('操作已變更，請重新開啟。');
+      const before=JSON.stringify(state),next=JSON.parse(before);
+      next.settings.employerAccidentRates={...(next.settings.employerAccidentRates||{}),[year]:value};
+      next.log=[...(next.log||[]),{t:new Date().toISOString(),action:'調整年度職災參考費率',detail:year+' 年：'+value+'%',ym,emp:''}].slice(-3000);
+      await replaceLocalState(next,key,salt,epoch,before,sec.pendingCloud);savedOK();schedulePush();
+    });
+    if(!state.months[ym]?.[$('premiumPerson').value]?.employerPremium?.basis)$('premiumRate').value=String(value);
+    premiumNotice('已儲存年度參考費率，不會覆蓋以前的試算或帳單。');
+  }catch(e){premiumNotice(e.message);}
+  finally{renderPremiumPanel();}
+};
 $('premiumTemplate').onclick=()=>{
   const ym=$('premiumMonth').value;
   const cell=x=>'"'+String(x).replace(/"/g,'""')+'"';
@@ -5203,7 +5312,7 @@ function renderHistoryCost(p){
     '<div class="history-metrics">'+metrics.map(([k,v,h])=>'<div class="history-metric"><span>'+esc(k)+'</span><strong>'+display(v)+' <small>元</small></strong><small>'+esc(h)+'</small></div>').join('')+'</div>'+
     '<p>雇主勞退 '+display(p.pension)+' 元｜已列雇主保費 '+display(p.premiums)+' 元。未記錄的月份不當作 0。</p>'+
     (p.missingPension.length?'<p>缺雇主勞退：'+p.missingPension.map(esc).join('、')+'。</p>':'')+
-    '<details><summary>逐月金額與來源</summary>'+p.months.map(m=>'<p>'+esc(m.ym)+'（'+esc(m.source)+'）｜應發 '+display(m.gross)+'｜實發 '+display(m.net)+'｜雇主勞退 '+(m.pension===null?'未記錄':display(m.pension))+'｜保費 '+(m.premium?display(m.premium.total)+'（'+(m.premium.kind==='actual'?'帳單':'試算')+'）':'未記錄')+'</p>').join('')+'</details>';
+    '<details><summary>逐月金額與來源</summary>'+p.months.map(m=>'<p>'+esc(m.ym)+'（'+esc(m.source)+'）｜應發 '+display(m.gross)+'｜實發 '+display(m.net)+'｜雇主勞退 '+(m.pension===null?'未記錄':display(m.pension))+'｜保費 '+(m.premium?display(m.premium.total)+'（'+(m.premium.kind==='actual'?'帳單':'試算')+'）':m.premiumStale?'級距已變動，請重新核對':'未記錄')+'</p>').join('')+'</details>';
   const update=()=>{
     const labor=$('payCostLabor').value.trim(),health=$('payCostHealth').value.trim();
     const total=window.BhcsPayrollHistory.withVerifiedInsurance(p,labor,health);
@@ -5263,7 +5372,7 @@ function rememberArchiveStatus(ym,info){
 function monthChangeMark(ym){
   // This marker only controls the suggested action; it is never an upload/export guard.
   const month=state.months[ym];
-  return month?JSON.stringify(Object.entries(month).sort(([a],[b])=>a.localeCompare(b)).map(([id,r])=>[id,r.confirmed,r.confirmedAt,r.actualPayrollPayment,r.employerPremium])):'';
+  return month?JSON.stringify(Object.entries(month).sort(([a],[b])=>a.localeCompare(b)).map(([id,r])=>[id,r.confirmed,r.confirmedAt,r.actualPayrollPayment,r.employerPremium,(typeof window==='object'?window.BhcsInsuranceHistory:null)?.estimateNeedsReview(r,typeof emp==='function'?emp(id)?.insuranceGradeHistory:null,ym)||false])):'';
 }
 function archiveVerifiedHere(ym){
   const info=archiveStatusFor(ym);
