@@ -36,12 +36,14 @@ function inspect(state,id,ym){
         return {reason:'員工資料與上月級距不同，請先核對本月。'};
     }
   }
+  const roster=current.employerEnrollment;
+  if(roster&&['labor','employment','accident'].some(k=>roster[k]!==b[k]))return {reason:'本月名冊與上月投保資料不同，請核對本月。'};
   const rate=state.settings?.employerAccidentRates?.[ym.slice(0,4)];
   if(b.accident&&Number.isFinite(rate)&&rate!==b.rate)return {reason:'公司職災費率與上月不同，請先核對本月。'};
   const estimate=E.estimate(ym,b);
   if(!estimate)return {reason:'這個月份無法套用已核對的費率表，請用本月帳單。'};
   const basis=Object.fromEntries(['labor','health','employment','accident','days','rate'].map(k=>[k,b[k]]));
-  const signature=JSON.stringify([id,ym,prev,previous.confirmedAt,p.at,basis,rate??null,e.hire,e.leave??'',prior??null,tiers??null,current.confirmedAt]);
+  const signature=JSON.stringify([id,ym,prev,previous.confirmedAt,p.at,basis,rate??null,e.hire,e.leave??'',prior??null,tiers??null,roster??null,current.confirmedAt]);
   return {prev,basis,estimate,signature};
 }
 const api={inspect,priorMonth};

@@ -1,5 +1,6 @@
 """Read/write the synthetic employer premium record through the real history UI."""
 import os
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -78,6 +79,31 @@ def check(b,url,width):
       state.log.filter(x=>x.action==='核對雇主保費帳單').length
     ];}""")
     assert checks==[snapshot,True,None,'actual',True,1],checks
+    tab('premiums').click()
+    p.locator('#premiumMonth').select_option('2026-06')
+    p.locator('#premiumEnrollmentSection summary').click()
+    official={'kind':'bhcs-enrollment-v1','sourceMonth':'2026-05','month':'2026-06',
+              'rows':[{'name':'合成甲','labor':12540,'employment':12540,'accident':29500,'healthCandidate':None}]}
+    def upload_roster(month):
+        p.locator('#premiumEnrollmentFile').set_input_files({'name':'test.json','mimeType':'application/json',
+            'buffer':json.dumps({**official,'month':month}).encode()})
+    upload_roster('2026-07')
+    expect(p.locator('#premiumEnrollmentApply')).to_be_hidden()
+    expect(p.locator('#premiumMessage')).to_contain_text('月份不符')
+    upload_roster('2026-06')
+    expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('待核對')
+    expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('可寫入')
+    target="state.months['2026-06'].synthetic"
+    assert p.evaluate(target+".employerEnrollment===undefined")
+    p.locator('#premiumEnrollmentApply').click()
+    expect(p.locator('#premiumMessage')).to_contain_text('已登記 1 筆')
+    assert p.evaluate(target+".employerEnrollment.healthCandidate") is None
+    assert p.evaluate(target+".employerEnrollment.labor")==12540
+    assert p.evaluate(target+".employerPremium.kind")=='actual'
+    assert p.evaluate("JSON.stringify("+target+".snapshot)")==snapshot
+    upload_roster('2026-06')
+    expect(p.locator('#premiumEnrollmentPreview')).to_contain_text('不重複寫入')
+    expect(p.locator('#premiumEnrollmentApply')).to_be_hidden()
     assert not errors,errors
     c.close()
     print(f'PASS Chromium {width}: panel switch, estimate, import preview, historical actual cost, immutable payslip, encrypted storage')
