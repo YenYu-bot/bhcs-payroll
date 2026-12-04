@@ -45,6 +45,6 @@ firebase emulators:exec --only storage --project demo-bhcs-payroll-archive --con
 
 ## 前端載入與待決項目
 
-- 薪資頁固定使用 Firebase Web SDK 10.12.2 的 CDN 來源；移除執行時的 SDK 測試來源覆寫。瀏覽器測試在 Playwright 攔截這些固定 URL，正式碼沒有測試開關。CSP 限制腳本來源及 Firebase 連線目的地，保留 [Firebase Auth 彈窗所需的 Google API loader](https://firebase.google.com/docs/web/environments-js-sdk#content_security_policy_and_trusted_types)。既有頁面有內嵌腳本及事件屬性，目前仍允許 inline；這不是完整的 XSS 防護，也不等於 SDK 檔案完整性驗證。將 SDK 隨版發布並導入鎖版、完整性檢查及更新程序另行評估，本次不混入 SDK 升級。Google 正式登入與正式同步須由主管在部署後確認。
+- 薪資頁固定使用 Firebase Web SDK 10.12.2 的 CDN 來源；移除執行時的 SDK 測試來源覆寫。瀏覽器測試在 Playwright 攔截這些固定 URL，正式碼沒有測試開關。新增 CSP 不在此版發布；應在隔離環境用真實 Google 登入驗證 Firestore 同步、Storage 和請假主管入口後另行審核。固定來源不等於檔案完整性驗證，SDK 隨版發布另評估。
 - 不改先前版本的 SHA-256 命名。跨裝置同時寫入的去重若要做到原子，需要兩端共享但不外洩薪資內容的識別及更新策略；以金鑰產生內容指紋也無法讓不同密碼版本自然去重，且不直接替代下載檔案的免解密校驗。本次保留已確認版本與現有讀回檢查。
 - 雲端檔仍逐份讀取、校驗後下載；若瀏覽器擋連續下載，請等前一份完成後單獨點下一份。這輪不引入批次下載或暫存明文。

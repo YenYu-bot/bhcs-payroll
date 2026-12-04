@@ -3,7 +3,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/10.12.2/ https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://bhcs-payroll.firebaseapp.com https://www.googleapis.com; object-src 'none'; base-uri 'self'">
 <title>百宏文教機構 · 薪資試算系統</title>
 <style>
 :root{
@@ -1205,7 +1204,7 @@ function renderWorkbenchNext(active,valid,employeeCount){
   const block=leaveCloseBlock(curYM(),!open.length);
   if(block)return open.length
     ?next('核對本月正式假單',block+' 同月共用，不必逐人重做。','前往核對假單','leaveClose')
-    :next('全員已確認，輸出前須核對假單',block+' 不用重新確認每位員工的薪資單。','核對輸出前的假單','leaveClose');
+    :next('全員已確認，輸出前須核對假單',block+' 核對後，「同步並封存本月」或正式輸出才會出現；不用逐人重新確認。','核對輸出前的假單','leaveClose');
   // Update the visible shortcut when its check expires. It never extends the real gate.
   const ym=curYM(),until=leaveCloseCheck.at+(open.length?LEAVE_CONFIRM_WINDOW_MS:LEAVE_OUTPUT_WINDOW_MS);
   wbNextTimer=setTimeout(()=>{wbNextTimer=null;if(activeView()==='workbench'&&curYM()===ym)renderWorkbenchNext(active,valid,employeeCount);},Math.max(0,until-Date.now())+1);
@@ -4947,6 +4946,7 @@ function renderArchiveStatus(){
     const text=!a?'尚未查詢。'+(archiveAccount()?retry:'請先登入雲端，才能查詢。'):
       a.state==='failed'?'上次封存失敗：'+archiveFailureMessages[a.code]:
       a.state==='empty'?'尚未封存（查詢時雲端沒有檔案）。':
+      a.state==='incomplete'?'本次尚未封存：仍有薪資單未確認或不完整。':
       a.state==='listing'?'已找到 '+a.count+' 份雲端檔案｜'+archiveDate(a.created)+'。本頁未確認有可用封存，請查看校驗結果。':
       '已封存｜'+a.count+' 份雲端檔案｜'+archiveDate(a.created)+(a.warnings?.length?archiveWarnings(a.warnings):'。');
     let failure=null;
@@ -4993,7 +4993,7 @@ async function syncNowWithMonthArchive(){
     if(account&&account===archiveCacheKey(ym)&&!sec.locked)rememberArchiveStatus(ym,info);
     status.textContent=ym+' 月結封存：'+text;
   };
-  const failed=code=>report({state:'failed',code},archiveFailureMessages[code]);
+  const failed=code=>report({state:code==='incomplete'?'incomplete':'failed',code},archiveFailureMessages[code]);
   combinedSyncBusy=true;btn.disabled=true;status.textContent='';
   if(activeView()==='workbench')$('wbNext').disabled=true;
   try{

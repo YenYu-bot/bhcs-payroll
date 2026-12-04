@@ -40,7 +40,11 @@ for(const [code,want] of [['storage/unauthorized','permission'],['storage/retry-
   assert.equal(evalIn(`archiveFailureCode({code:${JSON.stringify(code)}})`),want);
 }
 assert.doesNotMatch(html,/window\.FB_BASE|getDownloadURL\(/);
-assert.match(html,/Content-Security-Policy[^>]+script-src[^>]+https:\/\/www\.gstatic\.com\/firebasejs\/10\.12\.2\/[^>]+connect-src/);
+assert.doesNotMatch(html,/<meta[^>]+Content-Security-Policy/i);
+assert.match(html,/const FB_BASE='https:\/\/www\.gstatic\.com\/firebasejs\/10\.12\.2\/'/);
+evalIn("cloud.user=cloud.auth.currentUser={uid:'syntheticC',emailVerified:true};sec.locked=false;rememberArchiveStatus('2026-11',{state:'incomplete'});");
+assert.match(elements.workbenchArchiveStatus.textContent,/本次尚未封存.*未確認/);
+assert.doesNotMatch(elements.workbenchArchiveStatus.textContent,/失敗/);
 assert.match(html,/act==='archive'[\s\S]{0,340}syncNowWithMonthArchive\(\)/);
 assert.match(html,/id="cloudSyncNow" onclick="syncNowWithMonthArchive\(\)"/);
 assert.match(html,/下載本機加密封存（不上傳）/);
