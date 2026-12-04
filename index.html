@@ -623,7 +623,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </header>
   <div class="history-tabs no-print" role="group" aria-label="薪資紀錄功能">
     <button type="button" data-history-tab="month" aria-controls="historyMonthPanel" aria-pressed="true">月薪資單</button>
-    <button type="button" data-history-tab="annual" aria-controls="historyAnnualPanel" aria-pressed="false">年度成本</button>
+    <button type="button" data-history-tab="annual" aria-controls="historyAnnualPanel" aria-pressed="false">人事成本</button>
     <button type="button" data-history-tab="premiums" aria-controls="historyPremiumPanel" aria-pressed="false">保費核對</button>
   </div>
   <div id="historyMonthPanel" data-history-panel="month">
@@ -662,13 +662,19 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </div>
   <div id="historyAnnualPanel" data-history-panel="annual" hidden>
   <section class="card pad no-print history-query" aria-labelledby="historyAnnualHeading">
-    <h3 id="historyAnnualHeading">員工年度薪資與公司成本</h3>
+    <h3 id="historyAnnualHeading">全公司人事成本</h3>
+    <p>先看全公司合計，再往下查個別員工。成本以應發薪資加上雇主勞退及雇主負擔保費計算。</p>
     <div class="wb-controls">
       <label>年度 <select id="payCostYear"></select></label>
-      <label>員工 <select id="payCostPerson"></select></label>
+      <label>全公司統計範圍 <select id="payCompanyMonth"><option value="">年度已確認月份</option></select></label>
     </div>
-    <div id="payCostSummary" aria-live="polite"></div>
+    <div id="payCompanySummary" aria-live="polite"></div>
     <button type="button" class="btn ghost sm" id="payCostClearArchives" hidden>清除加入的雲端月份</button>
+  </section>
+  <section class="card pad no-print history-query" aria-labelledby="payIndividualHeading">
+    <h3 id="payIndividualHeading">個別員工年度薪資與成本</h3>
+    <div class="wb-controls"><label>員工 <select id="payCostPerson"></select></label></div>
+    <div id="payCostSummary" aria-live="polite"></div>
   </section>
   <div class="card pad">
     <div class="toolbar" style="margin-bottom:10px"><label style="font-size:13px">年度 <select id="histYear" style="padding:6px 9px;border:1px solid var(--line-strong);border-radius:7px"></select></label>
@@ -1103,12 +1109,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 
 <script src="payroll-reports/annual-attendance.js"></script>
-<script src="payroll-reports/history.js"></script>
+<script src="payroll-reports/history.js?v=company-cost-1"></script>
 <script src="payroll-reports/employer-premiums.js"></script>
 <script src="payroll-reports/insurance-history.js"></script>
 <script src="payroll-reports/premium-carry.js"></script>
 <script src="payroll-reports/enrollment-import.js"></script>
-<link rel="stylesheet" href="payroll-reports/history-ui.css">
+<link rel="stylesheet" href="payroll-reports/history-ui.css?v=company-cost-1">
 <style>#e_currentInsuranceDates[hidden],#e_laborEffectiveLabel[hidden],#e_healthEffectiveLabel[hidden],#e_historyEntry[hidden]{display:none!important}</style>
 <script>
 "use strict";
@@ -5158,8 +5164,10 @@ function clearHistoryDetails(){
   historyAnnualArchives.clear();clearPremiumDraft();$('premiumRoster')?.replaceChildren();
   if($('payCostClearArchives'))$('payCostClearArchives').hidden=true;
   $('premiumPerson')?.replaceChildren();
-  for(const id of ['payHistorySlip','payCostSummary'])$(id)?.replaceChildren();
+  for(const id of ['payHistorySlip','payCostSummary','payCompanySummary'])$(id)?.replaceChildren();
   if($('payCostSummary'))$('payCostSummary').onclick=null;
+  if($('payCompanySummary'))$('payCompanySummary').onclick=null;
+  if($('payCompanyMonth'))$('payCompanyMonth').replaceChildren();
   for(const id of ['payHistoryPerson','payCostPerson'])if($(id))$(id).replaceChildren();
 }
 function switchHistoryPanel(key){
@@ -5502,9 +5510,42 @@ function renderHistoryLookup(){
   $('payCostClearArchives').hidden=!historyAnnualArchives.size;
   const years=[...new Set([...months,...historyAnnualArchives.keys()].map(x=>x.slice(0,4)))].sort().reverse();
   historicalOptions($('payCostYear'),years.map(y=>[y,y]),'沒有已確認年度');
-  const report=H.annual(state,$('payCostYear').value,historyAnnualArchives);
+  const year=$('payCostYear').value,report=H.annual(state,year,historyAnnualArchives);
+  const company=H.companyCost(state,year,report);
+  historicalOptions($('payCompanyMonth'),[['','年度已確認月份'],...(company?.months||[]).map(m=>[m.ym,m.ym])]);
+  $('payCompanyMonth').disabled=!company?.months.length;
+  const scope=$('payCompanyMonth').value;
+  renderCompanyCost(scope?H.companyCost(state,year,report,scope):company,scope||year);
   historicalOptions($('payCostPerson'),report.map(x=>[x.id,x.name]));
   renderHistoryCost(report.find(x=>x.id===$('payCostPerson').value));
+}
+function renderCompanyCost(r,scope){
+  const host=$('payCompanySummary');host.onclick=null;
+  if(!r){host.textContent='沒有已確認薪資。可到「月薪資單」查找並加入雲端封存。';return;}
+  const badge={actual:'已納入項目均已核對',estimate:'含保費試算',missing:'資料未齊',empty:'沒有已確認薪資'};
+  const tone={actual:'ok',estimate:'estimate',missing:'missing',empty:'missing'};
+  const money=x=>x==null?'未記錄':N(x)+' 元';
+  const period=scope.length===4?scope+' 年｜納入 '+r.coverage+' 個月，未載入月份不計':scope+'｜單月';
+  const metrics=[['應發薪資',r.gross,'不重複加計員工自付扣款'],
+    ['雇主勞退',r.pensionCount?r.pension:null,r.count-r.pensionCount?'缺 '+(r.count-r.pensionCount)+' 筆':'已記錄 '+r.pensionCount+' 筆'],
+    ['雇主保費',r.actual+r.estimated?r.actualTotal+r.estimatedTotal:null,
+      '帳單 '+(r.actual?money(r.actualTotal):'未記錄')+'｜試算 '+(r.estimated?money(r.estimatedTotal):'未記錄')]];
+  const gaps=[r.drafts?'未納入 '+r.drafts+' 筆未確認或不完整的薪資':null,r.missing?'另有 '+r.missing+' 筆保費待核對':null].filter(Boolean);
+  host.innerHTML='<div class="company-cost-total"><div><span>'+esc(r.status==='missing'?'已知人事成本小計':'全部人事成本')+'</span>'+
+    '<strong>'+esc(r.cost==null?'尚未有金額':money(r.cost))+'</strong><small>'+esc(period)+'｜'+r.people+' 人、'+r.count+' 筆已確認薪資'+
+    (r.archive?'（含封存 '+r.archive+' 筆）':'')+'</small></div><span class="history-status" data-tone="'+tone[r.status]+'">'+badge[r.status]+'</span></div>'+
+    '<div class="history-metrics">'+metrics.map(([k,v,h])=>'<div class="history-metric"><span>'+esc(k)+'</span><strong>'+esc(money(v))+'</strong><small>'+esc(h)+'</small></div>').join('')+'</div>'+
+    (gaps.length?'<p>'+esc(gaps.join('；'))+'。缺項不視為零。</p>':'')+
+    (r.next?'<p><button type="button" class="btn primary sm" data-company-review>前往核對 '+esc(r.next.ym)+' 保費</button></p>':'')+
+    (r.months.length>1?'<details class="company-cost-details"><summary>查看各月成本與狀態</summary><ul>'+r.months.map(m=>
+      '<li><button type="button" class="btn ghost sm" data-company-month="'+esc(m.ym)+'">'+esc(m.ym)+'</button><strong>'+esc(money(m.cost))+'</strong>'+
+      '<span class="history-status" data-tone="'+tone[m.status]+'">'+badge[m.status]+'</span></li>').join('')+'</ul></details>':'');
+  host.onclick=event=>{
+    if(!payrollOutputSessionReady())return;
+    if(event.target.closest('[data-company-review]')&&r.next){openPremiumFor(r.next.ym,r.next.id);return;}
+    const byMonth=event.target.closest('[data-company-month]');
+    if(byMonth){$('payCompanyMonth').value=byMonth.dataset.companyMonth;renderHistoryLookup();$('payCompanyMonth').focus();}
+  };
 }
 function renderHistoryCost(p){
   const host=$('payCostSummary');host.onclick=null;
@@ -5536,7 +5577,7 @@ function openPremiumFor(ym,id){
   $('premiumMonth').focus();
   $('employerPremiumHeading').scrollIntoView({block:'start'});
 }
-for(const id of ['payHistoryMonth','payHistoryPerson','payCostYear','payCostPerson'])$(id).addEventListener('change',renderHistoryLookup);
+for(const id of ['payHistoryMonth','payHistoryPerson','payCostYear','payCostPerson','payCompanyMonth'])$(id).addEventListener('change',renderHistoryLookup);
 async function inspectMonthArchive(input){
   const file=input.files?.[0];input.value='';
   if(!file)return false;

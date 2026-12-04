@@ -128,6 +128,28 @@ def check(b,url,width):
     expect(p.locator('#premiumHealth')).to_have_value('31800')
     expect(p.locator('#premiumGradeSource')).to_contain_text('員工設定')
     expect(p.locator('#premiumBasisChecked')).not_to_be_checked()
+    p.evaluate("""() => {
+      state.employees.push({id:'second',name:'合成乙',hire:'2025-12-01',payType:'monthly',base:10000,sched:defaultSched()});
+      state.months['2026-06'].second={confirmed:true,snapshot:{gross:10000,totalDed:200,net:9800,pensionEr:600}};
+      renderHistoryLookup();
+    }""")
+    tab('annual').click()
+    expect(p.locator('#payCompanySummary')).to_contain_text('95,135')
+    expect(p.locator('#payCompanySummary')).to_contain_text('2 人、3 筆已確認薪資')
+    expect(p.locator('#payCompanySummary')).to_contain_text('另有 1 筆保費待核對')
+    expect(p.locator('#payCostSummary')).to_contain_text('84,535')
+    p.locator('#payCompanySummary summary').click()
+    p.locator('[data-company-month="2026-07"]').click()
+    expect(p.locator('#payCompanyMonth')).to_have_value('2026-07')
+    expect(p.locator('#payCompanySummary')).to_contain_text('42,232')
+    expect(p.locator('#payCompanySummary')).to_contain_text('含保費試算')
+    p.locator('#payCompanyMonth').select_option('2026-06')
+    expect(p.locator('#payCompanySummary')).to_contain_text('52,903')
+    expect(p.locator('#payCompanySummary')).to_contain_text('已知人事成本小計')
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.locator('[data-company-review]').click()
+    expect(p.locator('#premiumMonth')).to_have_value('2026-06')
+    expect(p.locator('#premiumPerson')).to_have_value('second')
     assert not errors,errors
     c.close()
     print(f'PASS Chromium {width}: panel switch, estimate, import preview, historical actual cost, immutable payslip, encrypted storage')
