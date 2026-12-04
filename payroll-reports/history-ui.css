@@ -323,3 +323,23 @@
 #v-history #premiumMessage:empty { display: none; }
 #v-history #premiumApply:not([hidden]) { margin-top: 7px; }
 #v-history #premiumRoster { margin-top: 14px; }
+
+#v-history .company-cost-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(16px, 3vw, 25px);
+  border: 1px solid #b5d8cc;
+  border-radius: 15px;
+  background: linear-gradient(110deg, #e5f4ee, #f4fbf8);
+  color: #173c36;
+}
+#v-history .company-cost-total > div { display: grid; gap: 4px; min-width: 0; }
+#v-history .company-cost-total strong { font-size: clamp(24px, 4vw, 39px); line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#v-history .company-cost-total small { color: #466168; }
+#v-history .company-cost-details { margin: 12px 0 4px; border-top: 1px solid var(--history-edge); padding-top: 10px; }
+#v-history .company-cost-details ul { list-style: none; margin: 4px 0 0; padding: 0; }
+#v-history .company-cost-details li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; padding: 8px 0; border-bottom: 1px solid var(--history-edge); }
+#v-history .company-cost-details button { min-height: 44px; }

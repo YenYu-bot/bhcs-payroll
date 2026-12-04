@@ -38,6 +38,36 @@ function annual(state,year,archiveMonths=new Map()){
   }
   return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id)).map(p=>({...p,...summary(p.months)}));
 }
+// Roll up the same local-or-archive rows used by each employee's annual report.
+function companyCost(state,year,report,onlyMonth=''){
+  if(!/^\d{4}$/.test(year)||onlyMonth&&(!monthKey(onlyMonth)||onlyMonth.slice(0,4)!==year))return null;
+  const matches=ym=>monthKey(ym)&&ym.slice(0,4)===year&&(!onlyMonth||ym===onlyMonth);
+  const rows=report.flatMap(p=>p.months.filter(m=>matches(m.ym)).map(m=>({...m,id:p.id})));
+  const included=new Set(rows.map(m=>JSON.stringify([m.ym,m.id])));
+  const pending=new Map();
+  for(const [ym,month] of Object.entries(state.months||{})){
+    if(!matches(ym))continue;
+    for(const [id,r] of Object.entries(month||{})){
+      if(r&&typeof r==='object'&&!included.has(JSON.stringify([ym,id])))pending.set(ym,1+(pending.get(ym)||0));
+    }
+  }
+  const calc=(list,drafts)=>{
+    const c=summary(list);
+    const count=kind=>list.filter(m=>m.premium?.kind===kind).length;
+    const premiumSum=kind=>list.reduce((sum,m)=>sum+(m.premium?.kind===kind?m.premium.total:0),0);
+    return {count:list.length,people:new Set(list.map(m=>m.id)).size,drafts,
+      gross:c?.gross??null,pension:c?.pension??null,pensionCount:list.filter(m=>m.pension!==null).length,
+      cost:c?.combinedCost??null,status:!c?'empty':drafts||c.costStatus==='missing'?'missing':c.costStatus,
+      actual:count('actual'),estimated:count('estimate'),missing:list.filter(m=>!m.premium).length,
+      actualTotal:premiumSum('actual'),estimatedTotal:premiumSum('estimate')};
+  };
+  const months=[...new Set([...rows.map(m=>m.ym),...pending.keys()])].sort().reverse();
+  const next=rows.filter(m=>m.source==='帳冊'&&m.premium?.kind!=='actual')
+    .sort((a,b)=>Number(!!a.premium)-Number(!!b.premium)||b.ym.localeCompare(a.ym))[0];
+  return {...calc(rows,[...pending.values()].reduce((a,b)=>a+b,0)),months:months.map(ym=>({ym,...calc(rows.filter(m=>m.ym===ym),pending.get(ym)||0)})),
+    coverage:new Set(rows.map(m=>m.ym)).size,archive:rows.filter(m=>m.source==='雲端封存').length,
+    next:next?{id:next.id,ym:next.ym}:null};
+}
 function monthlyValues(s,premium){
   const p=premium&&['actual','estimate'].includes(premium.kind)&&['labor','employment','accident','health'].every(k=>Number.isSafeInteger(premium[k])&&premium[k]>=0&&premium[k]<=99999999)
     ?{kind:premium.kind,...(monthKey(premium.basisFrom)?{from:premium.basisFrom}:{}),total:premium.labor+premium.employment+premium.accident+premium.health}:null;
@@ -49,6 +79,6 @@ function withVerifiedInsurance(report,labor,health){
   const total=report.knownCost+Number(labor)+Number(health);
   return Number.isSafeInteger(total)?total:null;
 }
-const api={monthKey,people,annual,archivedSummary,withVerifiedInsurance};
+const api={monthKey,people,annual,companyCost,archivedSummary,withVerifiedInsurance};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BhcsPayrollHistory=api;
 })(globalThis);
