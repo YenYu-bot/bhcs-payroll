@@ -129,7 +129,7 @@ def check(b,url,width):
     expect(p.locator('#premiumGradeSource')).to_contain_text('員工設定')
     expect(p.locator('#premiumBasisChecked')).not_to_be_checked()
     p.evaluate("""() => {
-      state.employees.push({id:'second',name:'合成乙',hire:'2025-12-01',payType:'monthly',base:10000,sched:defaultSched()});
+      state.employees.push({id:'second',name:'合成乙',hire:'2025-12-01',leave:'2026-06-30',payType:'monthly',base:10000,sched:defaultSched()});
       state.months['2026-06'].second={confirmed:true,snapshot:{gross:10000,totalDed:200,net:9800,pensionEr:600}};
       renderHistoryLookup();
     }""")
@@ -150,6 +150,19 @@ def check(b,url,width):
     p.locator('[data-company-review]').click()
     expect(p.locator('#premiumMonth')).to_have_value('2026-06')
     expect(p.locator('#premiumPerson')).to_have_value('second')
+    p.evaluate("""() => {
+      state.employees.push({id:'uncreated',name:'合成丙',hire:'2026-06-01',payType:'monthly',base:12000,sched:defaultSched()});
+      renderHistoryLookup();
+    }""")
+    tab('annual').click()
+    p.locator('#payCompanyMonth').select_option('2026-06')
+    expect(p.locator('#payCompanySummary')).to_contain_text('已確認 2／3 人')
+    expect(p.locator('#payCompanySummary')).to_contain_text('已知人事成本小計')
+    expect(p.locator('#payCompanySummary')).to_contain_text('52,903')
+    expect(p.locator('#payCompanySummary')).to_contain_text('1 筆尚未建立')
+    p.locator('[data-company-payroll]').click()
+    assert p.evaluate("activeView()==='workbench' && curYM()==='2026-06'")
+    assert p.evaluate("state.months['2026-06'].uncreated===undefined")
     assert not errors,errors
     c.close()
     print(f'PASS Chromium {width}: panel switch, estimate, import preview, historical actual cost, immutable payslip, encrypted storage')
