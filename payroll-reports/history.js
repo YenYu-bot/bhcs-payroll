@@ -39,18 +39,24 @@ function annual(state,year,archiveMonths=new Map()){
   return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id)).map(p=>({...p,...summary(p.months)}));
 }
 // Roll up the same local-or-archive rows used by each employee's annual report.
-function companyCost(state,year,report,onlyMonth=''){
+function companyCost(state,year,report,onlyMonth='',expectedByMonth=new Map()){
   if(!/^\d{4}$/.test(year)||onlyMonth&&(!monthKey(onlyMonth)||onlyMonth.slice(0,4)!==year))return null;
   const matches=ym=>monthKey(ym)&&ym.slice(0,4)===year&&(!onlyMonth||ym===onlyMonth);
   const rows=report.flatMap(p=>p.months.filter(m=>matches(m.ym)).map(m=>({...m,id:p.id})));
   const included=new Set(rows.map(m=>JSON.stringify([m.ym,m.id])));
   const pending=new Map();
+  const addPending=(ym,id)=>{
+    if(included.has(JSON.stringify([ym,id])))return;
+    if(!pending.has(ym))pending.set(ym,new Set());
+    pending.get(ym).add(id);
+  };
   for(const [ym,month] of Object.entries(state.months||{})){
     if(!matches(ym))continue;
     for(const [id,r] of Object.entries(month||{})){
-      if(r&&typeof r==='object'&&!included.has(JSON.stringify([ym,id])))pending.set(ym,1+(pending.get(ym)||0));
+      if(r&&typeof r==='object')addPending(ym,id);
     }
   }
+  for(const [ym,ids] of expectedByMonth)if(matches(ym))for(const id of ids)addPending(ym,id);
   const calc=(list,drafts)=>{
     const c=summary(list);
     const count=kind=>list.filter(m=>m.premium?.kind===kind).length;
@@ -64,7 +70,10 @@ function companyCost(state,year,report,onlyMonth=''){
   const months=[...new Set([...rows.map(m=>m.ym),...pending.keys()])].sort().reverse();
   const next=rows.filter(m=>m.source==='帳冊'&&m.premium?.kind!=='actual')
     .sort((a,b)=>Number(!!a.premium)-Number(!!b.premium)||b.ym.localeCompare(a.ym))[0];
-  return {...calc(rows,[...pending.values()].reduce((a,b)=>a+b,0)),months:months.map(ym=>({ym,...calc(rows.filter(m=>m.ym===ym),pending.get(ym)||0)})),
+  return {...calc(rows,[...pending.values()].reduce((a,ids)=>a+ids.size,0)),
+    months:months.map(ym=>({ym,...calc(rows.filter(m=>m.ym===ym),pending.get(ym)?.size||0)})),
+    rosterKnown:months.length>0&&months.every(ym=>expectedByMonth.has(ym)),
+    pendingMonth:months.find(ym=>pending.has(ym)&&expectedByMonth.has(ym))||null,
     coverage:new Set(rows.map(m=>m.ym)).size,archive:rows.filter(m=>m.source==='雲端封存').length,
     next:next?{id:next.id,ym:next.ym}:null};
 }
