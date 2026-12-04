@@ -337,6 +337,10 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 .wb-shortcuts{margin:0 0 12px}.wb-shortcuts>summary{cursor:pointer;padding:10px 0;color:var(--ink-soft)}
 .wb-return{margin:0 0 12px}.wb-empty{margin:0;padding:16px;background:#f5f8fa;border-radius:8px}
 .wb-gross{font-variant-numeric:tabular-nums}
+.history-query{margin:0 0 14px;overflow-wrap:anywhere}.history-query h3{margin-top:0}
+.history-query input{display:block;min-height:42px;max-width:100%;padding:6px}
+.history-query select{max-width:min(60vw,270px)}.history-query summary,#monthCloudPreview summary{cursor:pointer;padding:8px 0}
+#monthCloudPreview label select{max-width:min(58vw,275px)}#monthCloudPreview{overflow-wrap:anywhere}
 @media(max-width:560px){
 .top-inner{gap:10px}.brand{flex-wrap:wrap;gap:2px 9px}
 .period{display:grid;grid-template-columns:auto minmax(0,72px) auto minmax(0,64px) 1fr;width:100%;gap:5px 6px}
@@ -613,7 +617,32 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <!-- 6. 薪資紀錄 -->
 <section class="view" id="v-history">
   <h2 class="vh">薪資紀錄</h2>
-  <p class="vlead">每月按「確認」後的薪資單會鎖定保存於此（金額不受之後修改影響）。下方異動紀錄列出所有審核、確認、手動修改與員工資料變更。</p>
+  <p class="vlead">只讀已確認的薪資資料，不會改動帳冊。若舊月份不在目前帳冊，請從下方「Firebase 每月封存」查看。</p>
+  <section class="card pad no-print history-query" aria-labelledby="historyLookupHeading">
+    <h3 id="historyLookupHeading">查閱個人月薪資單</h3>
+    <div class="wb-controls">
+      <label>月份 <select id="payHistoryMonth"></select></label>
+      <label>員工 <select id="payHistoryPerson"></select></label>
+    </div>
+    <div id="payHistorySlip" aria-live="polite"></div>
+  </section>
+  <section class="card pad no-print history-query" aria-labelledby="historyAnnualHeading">
+    <h3 id="historyAnnualHeading">員工年度薪資與公司成本</h3>
+    <div class="wb-controls">
+      <label>年度 <select id="payCostYear"></select></label>
+      <label>員工 <select id="payCostPerson"></select></label>
+    </div>
+    <div id="payCostSummary" aria-live="polite"></div>
+    <button type="button" class="btn ghost sm" id="payCostClearArchives" hidden>清除加入的雲端月份</button>
+    <div id="payCostInputs" hidden>
+      <p>若已核對帳單，可填入上列月份的雇主保費。只供本次試算，不會儲存；確定無費用才填 0。</p>
+      <div class="wb-controls">
+        <label>雇主勞保／就保／職災保費 <input id="payCostLabor" type="text" inputmode="numeric" autocomplete="off" maxlength="12"></label>
+        <label>雇主健保費 <input id="payCostHealth" type="text" inputmode="numeric" autocomplete="off" maxlength="12"></label>
+      </div>
+      <p id="payCostResult" aria-live="polite"></p>
+    </div>
+  </section>
   <div class="card pad">
     <div class="toolbar" style="margin-bottom:10px"><label style="font-size:13px">年度 <select id="histYear" style="padding:6px 9px;border:1px solid var(--line-strong);border-radius:7px"></select></label>
       <div class="spacer"></div><button class="btn ghost sm" onclick="exportYear()">⬇ 匯出年度薪資紀錄 (Excel)</button></div>
@@ -647,6 +676,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       </div>
       <p id="monthCloudStatus" role="status" aria-live="polite"></p>
       <ul id="monthCloudFiles"></ul>
+      <div id="monthCloudPreview" aria-live="polite"></div>
     </details>
   </div>
   <div class="card pad" style="margin-top:16px">
@@ -981,6 +1011,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 
 <script src="payroll-reports/annual-attendance.js"></script>
+<script src="payroll-reports/history.js"></script>
 <script>
 "use strict";
 /* ===== 2026（民國115年）官方級距（資料源：勞保局 / 健保署）===== */
@@ -1113,6 +1144,7 @@ function maybeSetPeriod(dates){const t={};dates.forEach(d=>{const x=pd(d);if(x!=
 $('stepNav').addEventListener('click',ev=>{const b=ev.target.closest('.step');if(!b)return;
   document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));b.classList.add('active');
   $('wbReturn').hidden=b.dataset.v==='workbench'||!workbenchOrigin;
+  if(activeView()==='history'&&b.dataset.v!=='history'){clearArchiveCloudList();clearHistoryDetails();}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+b.dataset.v).classList.add('on');if(b.dataset.v==='workbench'&&workbenchOrigin)workbenchRefocus();else renderActive();});
 function activeView(){const v=document.querySelector('.view.on');return v?v.id.slice(2):'workbench';}
 function renderActive(){const v=activeView();if(v==='workbench')renderWorkbench();if(v==='emp')renderEmp();if(v==='calendar')renderCalendarHub();if(v==='att')renderAtt();if(v==='leaveDesk')renderLeaveDesk();if(v==='slip')renderSlips();if(v==='leave'){renderLeave();renderQuick();}if(v==='history')renderHistory();}
@@ -4572,7 +4604,7 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
     .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
-function maskData(on){if(on){archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
+function maskData(on){if(on){clearHistoryDetails();archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
 function showLock(message=''){closeExtraBudget();closeLeavePortal();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
@@ -4629,7 +4661,7 @@ async function setPass(){if(!localDB.ready||sec.locked||persistence.loadBlocked)
     const first=!sec.key,salt=crypto.getRandomValues(new Uint8Array(16)),key=await deriveKey(a,salt);
     const before=JSON.stringify(state),next=JSON.parse(before);appendSecurityLog(next,first?'啟用密碼保護':'變更密碼');
     const pending=sec.pendingCloud||(sec.salt?{salt:b64(sec.salt),rev:cloud.rev}:null);
-    await replaceLocalState(next,key,salt,epoch,before,pending);cloud.baseline=null;archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();savedOK();renderSec();resetIdle();
+    await replaceLocalState(next,key,salt,epoch,before,pending);cloud.baseline=null;archiveObservations.clear();clearArchiveCloudList();clearHistoryAnnualArchives();renderArchiveStatus();savedOK();renderSec();resetIdle();
     const synced=cloud.user?await cloudPushLocked(true,epoch):true;
     if(!synced){$('secMsg').textContent='本機密碼已變更，但雲端或同步標記尚未完成。舊封存仍需舊密碼。請保留新舊密碼，稍後重試同步，勿載入舊雲端覆蓋本機。';toast($('secMsg').textContent);return false;}
     if(first)toast('已啟用密碼保護');else{
@@ -4726,6 +4758,7 @@ function reviewBlock(e,c){const blocked=otAdvanceBlock(e,c)+schoolPayBlock(e,c)+
 
 /* ===== 6. 薪資紀錄 ===== */
 function renderHistory(){
+  renderHistoryLookup();
   renderMonthArchive();if(!$('monthCloudMonth').value)$('monthCloudMonth').value=curYM();renderArchiveStatus();
   const yrs=[...new Set(Object.keys(state.months).map(k=>k.slice(0,4)))].sort().reverse();
   const sel=$('histYear');const cur=sel.value||yrs[0]||String(new Date().getFullYear());
@@ -4856,6 +4889,116 @@ async function decodeMonthArchive(text,password){
   const key=await deriveKey(password,ub64(packet.salt));
   return validateMonthArchive(JSON.parse(await decStr(packet,key)));
 }
+function historicalSlip(x){
+  const cell=x=>'<td>'+esc(x)+'</td>';
+  const r=x.record,s=r.snapshot,days=Array.isArray(r.days)?r.days.filter(d=>d&&typeof d==='object'):[];
+  const abs=Object.entries(r.absChoice||{}).map(([date,q])=>[date,q?.type,q?.min??(Number.isFinite(q?.hours)?q.hours*60:'')]);
+  const lateness=(Array.isArray(r.lateEvents)?r.lateEvents:[]).filter(Boolean).map(q=>[q.date,q.late,q.early]);
+  const savedLeave=(Array.isArray(s.slipAttendance?.leave)?s.slipAttendance.leave:[]).filter(Boolean).map(q=>[q.date,Object.hasOwn(DST,q.type)?DST[q.type]:q.type,q.full?'1 天':Number.isFinite(q.h)?ldDurationText(q.h):'']);
+  const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[code,q?.d]);
+  const wages=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],N(q[1])])
+    .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],N(q[1])]));
+  const table=(labels,rows)=>rows.length?'<div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>':'<p>這張薪資單沒有這項明細。</p>';
+  return '<h4>'+esc(x.name||'姓名未記錄')+'｜實發 '+esc(N(s.net))+' 元</h4>'+
+    '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(r.confirmedAt||'未記錄')+'</p>'+
+    '<p>'+esc(payrollDatesLabel(payrollSlipDates(r,'')))+'</p>'+
+    table(['性質','薪資項目','金額'],wages)+
+    table(['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
+    table(['日期','遲到分鐘','早退分鐘'],lateness)+table(['請假日期','假別','時數／天數'],savedLeave)+table(['日期','缺勤核定','分鐘'],abs)+
+    table(['核對項目','結果'],reviews);
+}
+
+let cloudHistoryGeneration=0,cloudHistoryTimer,archiveListGeneration=0,cloudHistoryAsking=false;
+const historyAnnualArchives=new Map();
+function clearCloudHistoryPreview(){
+  cloudHistoryGeneration++;clearTimeout(cloudHistoryTimer);
+  if(cloudHistoryAsking)cancelPasswordPrompt();
+  const preview=$('monthCloudPreview');
+  if(preview)preview.replaceChildren();
+}
+function renderCloudHistoryPreview(archive){
+  const box=$('monthCloudPreview');
+  const title=document.createElement('h4');title.textContent=archive.ym+' 歷史薪資單｜封存 '+archiveDate(archive.created);
+  const note=document.createElement('p');note.textContent='正在查看選定版本。唯讀，不會寫入帳冊；5 分鐘後清除。';
+  const label=document.createElement('label');label.textContent='員工 ';
+  const picker=document.createElement('select');label.append(picker);
+  const shown=document.createElement('div');
+  historicalOptions(picker,archive.people.map((x,i)=>[String(i),x.name||'姓名未記錄']),null);
+  picker.onchange=()=>{const x=archive.people[Number(picker.value)];shown.innerHTML=x?historicalSlip(x):'';};
+  const close=document.createElement('button');close.type='button';close.className='btn ghost sm';close.textContent='關閉雲端預覽';
+  close.onclick=()=>{clearCloudHistoryPreview();$('monthCloudStatus').textContent='已關閉歷史薪資單。';};
+  const use=document.createElement('button');use.type='button';use.className='btn ghost sm';use.textContent='將缺少的薪資納入年度查詢';
+  use.onclick=()=>{
+    if(!payrollOutputSessionReady())return;
+    historyAnnualArchives.set(archive.ym,window.BhcsPayrollHistory.archivedSummary(archive));
+    renderHistoryLookup();$('payCostYear').value=archive.ym.slice(0,4);renderHistoryLookup();
+    $('payCostYear').focus();$('historyAnnualHeading').scrollIntoView({block:'start'});
+    $('monthCloudStatus').textContent='已將這個版本補入本次年度查詢。同人同月若帳冊已有已確認資料，以帳冊為準。';
+  };
+  box.replaceChildren(title,note,label,close,use,shown);
+  picker.onchange();picker.focus();cloudHistoryTimer=setTimeout(clearCloudHistoryPreview,300000);
+}
+
+function historicalOptions(select,options,empty='沒有資料'){
+  const prev=select.value;
+  select.replaceChildren(...options.map(([id,label])=>new Option(label,id)));
+  if(!options.length&&empty!==null)select.add(new Option(empty,''));
+  select.disabled=!options.length;
+  if(options.some(([key])=>key===prev))select.value=prev;
+}
+function clearHistoryAnnualArchives(){
+  if(!historyAnnualArchives.size)return;
+  historyAnnualArchives.clear();
+  if(activeView()==='history')renderHistoryLookup();
+}
+$('payCostClearArchives').onclick=clearHistoryAnnualArchives;
+function clearHistoryDetails(){
+  historyAnnualArchives.clear();
+  if($('payCostClearArchives'))$('payCostClearArchives').hidden=true;
+  for(const id of ['payHistorySlip','payCostSummary','payCostResult'])$(id)?.replaceChildren();
+  if($('payCostInputs'))$('payCostInputs').hidden=true;
+  for(const id of ['payCostLabor','payCostHealth'])if($(id)){$(id).value='';$(id).oninput=null;}
+  if($('payCostInputs'))delete $('payCostInputs').dataset.basis;
+  for(const id of ['payHistoryPerson','payCostPerson'])if($(id))$(id).replaceChildren();
+}
+function renderHistoryLookup(){
+  if(!payrollOutputSessionReady()||!window.BhcsPayrollHistory){clearHistoryDetails();return;}
+  const H=window.BhcsPayrollHistory;
+  const months=Object.keys(state.months||{}).filter(ym=>H.people(state,ym).length).sort().reverse();
+  historicalOptions($('payHistoryMonth'),months.map(ym=>[ym,ym]),'沒有已確認月份');
+  const list=H.people(state,$('payHistoryMonth').value);
+  historicalOptions($('payHistoryPerson'),list.map(x=>[x.id,x.name]));
+  const selected=list.find(x=>x.id===$('payHistoryPerson').value);
+  $('payHistorySlip').innerHTML=selected?historicalSlip(selected):'<p>目前帳冊沒有已確認薪資。請到下方查看雲端封存。</p>';
+  $('payCostClearArchives').hidden=!historyAnnualArchives.size;
+  const years=[...new Set([...months,...historyAnnualArchives.keys()].map(x=>x.slice(0,4)))].sort().reverse();
+  historicalOptions($('payCostYear'),years.map(y=>[y,y]),'沒有已確認年度');
+  const report=H.annual(state,$('payCostYear').value,historyAnnualArchives);
+  historicalOptions($('payCostPerson'),report.map(x=>[x.id,x.name]));
+  renderHistoryCost(report.find(x=>x.id===$('payCostPerson').value));
+}
+function renderHistoryCost(p){
+  const host=$('payCostSummary'),panel=$('payCostInputs');
+  const key=p?JSON.stringify([p.id,p.months]):'';
+  if(panel.dataset.basis!==key){$('payCostLabor').value='';$('payCostHealth').value='';panel.dataset.basis=key;}
+  panel.hidden=!p||p.missingPension.length>0;
+  if(!p){host.textContent='目前沒有可加總的已確認薪資。可在下方查看並加入雲端封存。';return;}
+  const display=x=>esc(N(x));
+  host.innerHTML='<p><b>已確認 '+p.months.length+' 個月：</b>'+p.months.map(m=>esc(m.ym)).join('、')+'</p>'+
+    '<p>應發薪資 <b>'+display(p.gross)+'</b> 元｜應扣 '+display(p.ded)+' 元｜實發 <b>'+display(p.net)+'</b> 元</p>'+
+    '<p>已記錄的雇主勞退 '+display(p.pension)+' 元｜已知公司成本 <b>'+display(p.knownCost)+'</b> 元（不是完整總成本）</p>'+
+    '<p>只加總已確認薪資。同人同月若帳冊已有資料，以帳冊為準；只在雲端的月份，可開啟封存後加入本次查詢。公司成本用應發薪資加雇主負擔，不用實發金額。</p>'+
+    (p.missingPension.length?'<p>缺雇主勞退：'+p.missingPension.map(esc).join('、')+'。不能計出完整總成本。</p>':'')+
+    '<details><summary>逐月金額</summary>'+p.months.map(m=>'<p>'+esc(m.ym)+'（'+esc(m.source)+'）｜應發 '+display(m.gross)+'｜實發 '+display(m.net)+'｜雇主勞退 '+(m.pension===null?'未記錄':display(m.pension))+'</p>').join('')+'</details>';
+  const update=()=>{
+    const labor=$('payCostLabor').value.trim(),health=$('payCostHealth').value.trim();
+    const total=window.BhcsPayrollHistory.withVerifiedInsurance(p,labor,health);
+    $('payCostResult').textContent=total===null?'完整總成本：尚缺已核對的雇主保費。':'上述月份公司總成本（含填入保費）：'+N(total)+' 元';
+  };
+  $('payCostLabor').oninput=$('payCostHealth').oninput=update;update();
+}
+for(const id of ['payHistoryMonth','payHistoryPerson','payCostYear','payCostPerson'])$(id).addEventListener('change',renderHistoryLookup);
 async function inspectMonthArchive(input){
   const file=input.files?.[0];input.value='';
   if(!file)return false;
@@ -4869,23 +5012,7 @@ async function inspectMonthArchive(input){
     assertDataEpoch(epoch);
     if(!payrollOutputSessionReady()||activeView()!=='history'||monthArchiveSequence!==sequence)return false;
     const total=archive.people.reduce((sum,x)=>sum+x.record.snapshot.net,0);
-    const cell=x=>'<td>'+esc(x)+'</td>';
-    const html=archive.people.map(x=>{
-      const r=x.record,s=r.snapshot,days=r.days||[];
-      const abs=Object.entries(r.absChoice||{}).map(([date,q])=>[date,q?.type,q?.min??(Number.isFinite(q?.hours)?q.hours*60:'')]);
-      const lateness=(r.lateEvents||[]).map(q=>[q.date,q.late,q.early]);
-      const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[code,q?.d]);
-      const wages=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],N(q[1])])
-        .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],N(q[1])]));
-      const table=(labels,rows)=>rows.length?'<div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
-        rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>':'<p>封存檔沒有這項明細。</p>';
-      return '<details><summary>'+esc(x.name||'姓名未記錄')+'・實發 '+esc(N(s.net))+'・考勤 '+days.length+' 筆</summary>'+
-        '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(r.confirmedAt||'未記錄')+'</p>'+
-        table(['性質','薪資項目','金額'],wages)+
-        table(['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
-        table(['日期','遲到分鐘','早退分鐘'],lateness)+table(['日期','缺勤核定','分鐘'],abs)+
-        table(['核對項目','結果'],reviews)+'</details>';
-    }).join('');
+    const html=archive.people.map(x=>'<details><summary>'+esc(x.name||'姓名未記錄')+'</summary>'+historicalSlip(x)+'</details>').join('');
     $('monthArchivePreview').innerHTML='<p>封存月份 '+esc(archive.ym)+'｜'+archive.people.length+' 人｜實發合計 '+esc(N(total))+
       '｜至少保留至 '+esc(archive.retainThrough)+'（含）</p>'+html;
     archiveBoxMessage('已解密並驗證封存；下方可唯讀查閱，不會更動本機或雲端。預覽會在 5 分鐘後清除。');
@@ -5046,7 +5173,7 @@ function alignArchiveMonthPicker(){
   clearArchiveCloudList();renderArchiveStatus();
 }
 function clearArchiveCloudList(){
-  $('monthCloudFiles').replaceChildren();
+  archiveListGeneration++;clearCloudHistoryPreview();$('monthCloudFiles').replaceChildren();
   $('monthCloudStatus').textContent='';
 }
 async function initMonthArchiveCloud(){
@@ -5062,7 +5189,7 @@ async function initMonthArchiveCloud(){
   const month=$c('Month'), files=$c('Files'), detail=$('monthArchiveCloud');
   let busy=false;
   detail.hidden=false;
-  detail.addEventListener('toggle',()=>{if(!month.value)month.value=curYM();renderArchiveStatus();});
+  detail.addEventListener('toggle',()=>{if(!detail.open)clearCloudHistoryPreview();if(!month.value)month.value=curYM();renderArchiveStatus();});
   function guard(uid,epoch,key,ym){
     assertDataEpoch(epoch);
     if(activeView()!=='history'||!payrollOutputSessionReady()||archiveAccount()!==uid||sec.key!==key||month.value!==ym)
@@ -5072,9 +5199,9 @@ async function initMonthArchiveCloud(){
     if(busy||combinedSyncBusy)return;
     busy=true;$c('List').disabled=true;
     try{
-      const uid=archiveAccount(),epoch=dataEpoch,key=sec.key,salt=sec.salt;
+      const uid=archiveAccount(),epoch=dataEpoch,key=sec.key,salt=sec.salt,sequence=archiveListGeneration;
       if(!uid||!key||!salt)throw Error('請先用已授權的帳號登入雲端並解鎖薪資系統。');
-      const check=()=>guard(uid,epoch,key,ym);
+      const check=()=>{guard(uid,epoch,key,ym);if(sequence!==archiveListGeneration)throw Error('操作已取消，請重新查詢。');};
       check();status('正在查詢雲端…');
       const arc=await connectedMonthArchive();
       check();await fn(arc,check,monthArchiveDecoder(key,salt,ym));
@@ -5103,7 +5230,7 @@ async function initMonthArchiveCloud(){
         }while(token);
         all=[...byName.values()].sort((a,b)=>String(b.created??'').localeCompare(String(a.created??'')));
       }
-      files.replaceChildren();
+      clearCloudHistoryPreview();files.replaceChildren();
       let verified=null;
       for(const f of all.slice(start,start+pageSize)){
         const inspected=f.reason?f:await arc.inspect(ym,f.name,decode);check();
@@ -5119,7 +5246,27 @@ async function initMonthArchiveCloud(){
             dl(new Blob([bytes],{type:'application/json'}),'百宏薪資考勤封存_'+ym+'_'+f.name.slice(0,12)+'_加密.json');
             status('已校驗並開始下載。可使用「查驗封存檔」開啟，不會覆蓋帳冊。');
           });
-          li.append(b);
+          const view=document.createElement('button');view.type='button';view.className='btn primary sm';view.textContent='直接查看';
+          view.onclick=()=>action(ym,async(store,verify,decode)=>{
+            clearCloudHistoryPreview();const generation=cloudHistoryGeneration;
+            const check=()=>{verify();if(generation!==cloudHistoryGeneration||!detail.open)throw Error('操作已取消，請重新開啟該版本。');};
+            const bytes=await store.read(ym,f.name);check();
+            let archive=await decode(bytes);check();
+            if(!archive){
+              cloudHistoryAsking=true;
+              let password;
+              try{password=await askPass('輸入這份封存當時的薪資密碼');}
+              finally{cloudHistoryAsking=false;}
+              check();
+              if(!password){status('已取消查看。');return;}
+              try{archive=await decodeMonthArchive(new TextDecoder('utf-8',{fatal:true}).decode(bytes),password);}
+              catch(e){if(e.name==='OperationError')throw Error('密碼錯誤或封存檔已損壞，請重新查看。');throw e;}
+              check();
+            }
+            if(archive.ym!==ym)throw Error('封存月份不符，無法查看。');
+            renderCloudHistoryPreview(archive);status('已開啟所選的歷史版本。');
+          });
+          li.append(view,document.createTextNode(' '),b);
         }
         files.append(li);
       }
@@ -5279,7 +5426,7 @@ function errText(e){const name=e&&typeof e.name==='string'?e.name:'',code=e&&typ
   if(/popup-closed|cancelled-popup/i.test(c))return '已取消登入';if(/popup-blocked/i.test(c))return '登入視窗被瀏覽器擋住：請允許此網站的彈出式視窗後再試';if(/unauthorized-domain/i.test(c))return '網域未授權：請到 Authentication 設定把 yenyu-bot.github.io 加入授權網域';
   if(/network|unavailable|offline/i.test(c))return '網路連線失敗；請確認連線後查看同步狀態';return c;}
 
-function setCloudUser(user){const identity=u=>u?(u.uid||u.email):null;if(identity(user)!==identity(cloud.user)){archiveObservations.clear();clearArchiveCloudList();cloud.checkedMeta=undefined;advanceDataEpoch();cancelPasswordPrompt();clearTimeout(cloud.timer);}cloud.user=user;}
+function setCloudUser(user){const identity=u=>u?(u.uid||u.email):null;if(identity(user)!==identity(cloud.user)){archiveObservations.clear();clearArchiveCloudList();clearHistoryAnnualArchives();cloud.checkedMeta=undefined;advanceDataEpoch();cancelPasswordPrompt();clearTimeout(cloud.timer);}cloud.user=user;}
 
 async function cloudInit(){if(!localDB.ready||persistence.loadBlocked||!cloudFlag())return;loadCloudMeta();setStatus('雲端：連線中…');
   try{await fbLoad();cloud.au.onAuthStateChanged(cloud.auth,u=>{setCloudUser(u);cloud.ready=true;if(!u){setStatus('雲端：未登入',true);return;}

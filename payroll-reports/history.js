@@ -1,0 +1,45 @@
+/* Historical views use approved snapshots only. No recomputation or persistence. */
+(function(root){
+'use strict';
+const monthKey=x=>typeof x==='string'&&/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/.test(x);
+const amount=x=>Number.isFinite(x)&&x>=0?x:null;
+function people(state,ym){
+  if(!monthKey(ym))return [];
+  const names=new Map((state.employees||[]).map(e=>[e.id,e.name]));
+  return Object.entries(state.months?.[ym]||{}).flatMap(([id,record])=>{
+    const s=record?.snapshot;
+    if(record?.confirmed!==true||!s||!['gross','totalDed','net'].every(k=>Number.isFinite(s[k])))return [];
+    return [{id,name:String(s.payrollIdentity?.name||names.get(id)||'姓名未記錄'),record}];
+  }).sort((a,b)=>a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id));
+}
+function summary(months){
+  if(!months.length)return null;
+  const sum=k=>months.reduce((n,m)=>n+(m[k]??0),0);
+  const missingPension=months.filter(m=>m.pension===null).map(m=>m.ym);
+  const cost=sum('gross')+sum('pension');
+  return {gross:sum('gross'),ded:sum('ded'),net:sum('net'),pension:sum('pension'),knownCost:cost,missingPension};
+}
+function annual(state,year,archiveMonths=new Map()){
+  const byId=new Map();
+  for(const ym of [...new Set([...Object.keys(state.months||{}),...archiveMonths.keys()])].filter(ym=>monthKey(ym)&&ym.slice(0,4)===year).sort()){
+    const local=people(state,ym),localIds=new Set(local.map(x=>x.id));
+    const archived=(archiveMonths.get(ym)||[]).filter(x=>!localIds.has(x.id));
+    for(const {id,name,record,values} of [...local,...archived]){
+      const p=byId.get(id)||{id,name,months:[]};
+      p.name=name;
+      p.months.push({ym,...(record?monthlyValues(record.snapshot):values),source:record?'帳冊':'雲端封存'});
+      byId.set(id,p);
+    }
+  }
+  return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id)).map(p=>({...p,...summary(p.months)}));
+}
+function monthlyValues(s){return {gross:s.gross,ded:s.totalDed,net:s.net,pension:amount(s.pensionEr)};}
+function archivedSummary(archive){return archive.people.map(x=>({id:x.id,name:x.name||'姓名未記錄',values:monthlyValues(x.record.snapshot)}));}
+function withVerifiedInsurance(report,labor,health){
+  if(!report||report.missingPension.length||[labor,health].some(x=>typeof x!=='string'||!/^\d+$/.test(x)||!Number.isSafeInteger(Number(x))))return null;
+  const total=report.knownCost+Number(labor)+Number(health);
+  return Number.isSafeInteger(total)?total:null;
+}
+const api={monthKey,people,annual,archivedSummary,withVerifiedInsurance};
+if(typeof module==='object'&&module.exports)module.exports=api;else root.BhcsPayrollHistory=api;
+})(globalThis);
