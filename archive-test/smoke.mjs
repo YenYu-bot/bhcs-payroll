@@ -1,3 +1,4 @@
+import {checkSmokeDownloadToken} from './token-check.mjs';
 const BASE='https://www.gstatic.com/firebasejs/10.12.2/';
 const [A,U,S]=await Promise.all([import(BASE+'firebase-app.js'),import(BASE+'firebase-auth.js'),import(BASE+'firebase-storage.js')]).catch(()=>[null,null,null]);
 const FB_CONFIG={apiKey:"AIzaSyDI1dj115cAAhNMYrRDzf8U4potKBmXjXg",authDomain:"bhcs-payroll.firebaseapp.com",projectId:"bhcs-payroll",
@@ -60,6 +61,9 @@ const init=async()=>{
           bytes??=await read(r);
         }
         await verify(bytes,v);check('第 '+v+' 版：讀回並解密成功。');
+        const tokenPresent=await checkSmokeDownloadToken(r,auth.currentUser);
+        check('第 '+v+' 版下載權杖：'+(tokenPresent===null?'未能查核，可由管理員在 Console 確認。':
+          tokenPresent?'有，未顯示權杖或網址。':'這次未檢出。'));
       }
       const previous=S.ref(store,'payroll-archive-smoke/v1/'+uid+'/example-v1.json');
       await verify(await read(previous),1);check('第 1 版仍可讀回，沒有被第 2 版覆蓋。');

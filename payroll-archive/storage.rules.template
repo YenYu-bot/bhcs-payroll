@@ -2,12 +2,13 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function payrollOperator() {
-      return request.auth != null
+      return bucket == 'PAYROLL_ARCHIVE_BUCKET'
+        && request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email in ['PAYROLL_OWNER_1', 'PAYROLL_OWNER_2'];
     }
     match /payroll-month-archives/v1/{month}/{path=**} {
-      allow list: if payrollOperator() && month.matches('^[1-9][0-9]{3}-(0[1-9]|1[0-2])$');
+      allow list: if payrollOperator() && month != null && month.matches('^[1-9][0-9]{3}-(0[1-9]|1[0-2])$');
     }
     match /payroll-month-archives/v1/{month}/{file} {
       function validObject() {
@@ -19,6 +20,9 @@ service firebase.storage {
         && request.resource.size > 0 && request.resource.size <= 24 * 1024 * 1024
         && request.resource.contentType == 'application/json';
       allow update, delete: if false;
+    }
+    match /{path=**} {
+      allow read, write: if false;
     }
   }
 }
