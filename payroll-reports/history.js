@@ -40,7 +40,7 @@ function annual(state,year,archiveMonths=new Map()){
 }
 function monthlyValues(s,premium){
   const p=premium&&['actual','estimate'].includes(premium.kind)&&['labor','employment','accident','health'].every(k=>Number.isSafeInteger(premium[k])&&premium[k]>=0&&premium[k]<=99999999)
-    ?{kind:premium.kind,total:premium.labor+premium.employment+premium.accident+premium.health}:null;
+    ?{kind:premium.kind,...(monthKey(premium.basisFrom)?{from:premium.basisFrom}:{}),total:premium.labor+premium.employment+premium.accident+premium.health}:null;
   return {gross:s.gross,ded:s.totalDed,net:s.net,pension:amount(s.pensionEr),...(p?{premium:p}:{})};
 }
 function archivedSummary(archive){return archive.people.map(x=>({id:x.id,name:x.name||'姓名未記錄',values:monthlyValues(x.record.snapshot,x.record.employerPremiumReview?null:x.record.employerPremium)}));}
