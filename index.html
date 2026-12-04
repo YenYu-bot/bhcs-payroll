@@ -716,8 +716,14 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
             </div>
           </details>
           <p>依該月確定的投保級距、日數和職災費率試算。未投保才填 0；不要填員工自付額。補充保費另行對帳。</p>
+          <div class="wb-controls"><label>員工 <select id="premiumPerson"></select></label></div>
+          <div class="history-query" id="premiumCarryBox">
+            <p id="premiumCarryStatus" class="history-status" role="status"></p>
+            <button type="button" class="btn primary" id="premiumCarryApply" hidden>確認本月投保未異動，沿用上月</button>
+          </div>
+          <details id="premiumManual">
+            <summary>首次設定或資料異動：核對本月投保資料</summary>
           <div class="wb-controls">
-            <label>員工 <select id="premiumPerson"></select></label>
             <label>勞保級距 <input id="premiumLabor" list="premiumTiersLabor" inputmode="numeric" maxlength="8"></label>
             <label>就保級距 <input id="premiumEmployment" list="premiumTiersEmployment" inputmode="numeric" maxlength="8"></label>
             <label>職災級距 <input id="premiumAccident" list="premiumTiersAccident" inputmode="numeric" maxlength="8"></label>
@@ -730,7 +736,9 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
           <p id="premiumGradeSource" class="history-status" data-tone="missing"></p>
           <button type="button" id="premiumAddGradeHistory" class="btn ghost sm" hidden>補登這位員工的級距</button>
           <p id="premiumEstimate" class="history-status" data-tone="missing" role="status"></p>
-          <button type="button" class="btn primary" id="premiumSaveEstimate" disabled>儲存試算至年度成本</button>
+          <label class="chk"><input type="checkbox" id="premiumBasisChecked"> 已核對本月實際的投保級距、保費日數及職災費率</label>
+          <button type="button" class="btn primary" id="premiumSaveEstimate" disabled>儲存核對資料與試算</button>
+          </details>
         </section>
       </div>
       <p id="premiumMessage" role="status" aria-live="polite"></p>
@@ -1089,6 +1097,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <script src="payroll-reports/history.js"></script>
 <script src="payroll-reports/employer-premiums.js"></script>
 <script src="payroll-reports/insurance-history.js"></script>
+<script src="payroll-reports/premium-carry.js"></script>
 <link rel="stylesheet" href="payroll-reports/history-ui.css">
 <style>#e_currentInsuranceDates[hidden],#e_laborEffectiveLabel[hidden],#e_healthEffectiveLabel[hidden],#e_historyEntry[hidden]{display:none!important}</style>
 <script>
@@ -5169,6 +5178,9 @@ function clearPremiumDraft(){
   if($('premiumLabor')){delete $('premiumLabor').dataset.choice;delete $('premiumLabor').dataset.split;}
   if($('premiumGradeSource'))$('premiumGradeSource').textContent='';
   if($('premiumCompanyRate'))$('premiumCompanyRate').value='';
+  if($('premiumBasisChecked'))$('premiumBasisChecked').checked=false;
+  if($('premiumCarryStatus'))$('premiumCarryStatus').textContent='';
+  if($('premiumCarryApply'))$('premiumCarryApply').hidden=true;
   if($('premiumMessage'))$('premiumMessage').textContent='';
 }
 function premiumNotice(text){$('premiumMessage').textContent=text;}
@@ -5179,19 +5191,34 @@ function premiumBasis(){
     return [k,(k==='rate'?/^\d+(\.\d+)?$/:/^\d+$/).test(x)?Number(x):null];
   }));
 }
+function renderPremiumCarry(){
+  const btn=$('premiumCarryApply'),msg=$('premiumCarryStatus');
+  if(!btn||!msg)return;
+  const ym=$('premiumMonth').value,id=$('premiumPerson').value;
+  const offer=window.BhcsPremiumCarry?.inspect(state,id,ym);
+  const can=!!offer?.signature;
+  btn.hidden=!can;btn.disabled=!can||!premiumPanelActive();
+  msg.dataset.tone=can?'ok':'missing';
+  msg.textContent=can?'可沿用 '+offer.prev+' 已核對的整月設定，本月試算 '+N(offer.estimate.total)+' 元。只有四項保險、加保日數與職災費率都沒變才按。':
+    offer?.reason||'請核對本月投保資料。';
+  return offer;
+}
 function renderPremiumEstimate(){
   const split=$('premiumLabor').dataset.split==='1';
   const chosen=premiumBasis(),ym=$('premiumMonth').value,id=$('premiumPerson').value;
   const tiers=window.BhcsInsuranceHistory?.pick(state.months[ym]?.[id],emp(id)?.insuranceGradeHistory,ym)?.tiers;
   const mismatch=['labor','health'].some(k=>tiers?.[k]?.state==='known'&&chosen[k]!==tiers[k].value);
   const e=split||mismatch?null:window.BhcsEmployerPremiums?.estimate(ym,chosen);
+  const fieldNames={labor:'勞保級距',employment:'就保級距',accident:'職災級距',days:'加保日數',rate:'職災費率',health:'健保級距'};
+  const missing=Object.keys(fieldNames).filter(k=>chosen[k]===null&&(k!=='rate'||chosen.accident!==0));
   const saved=state.months[$('premiumMonth').value]?.[$('premiumPerson').value]?.employerPremium;
   const msg=$('premiumEstimate');
-  $('premiumSaveEstimate').disabled=!e||!$('premiumPerson').value||!sec.key||!payrollOutputSessionReady()||saved?.kind==='actual';
+  $('premiumSaveEstimate').disabled=!e||!$('premiumPerson').value||!sec.key||!payrollOutputSessionReady()||saved?.kind==='actual'||!$('premiumBasisChecked').checked;
+  renderPremiumCarry();
   msg.dataset.tone=e?'estimate':'missing';
   msg.textContent=saved?.kind==='actual'?'本月已有帳單核對，試算不會覆蓋實際金額。':
     split?'本月有月中級距異動或紀錄不一致，請用帳單核對。':mismatch?'填寫級距與已留存的當月紀錄不符，請核對級距或改用帳單。':e?'雇主保費試算 '+N(e.total)+' 元｜勞保 '+N(e.labor)+'、就保 '+N(e.employment)+'、職災 '+N(e.accident)+'、健保 '+N(e.health):
-    '填寫這個月的投保資料後才會顯示試算。未支援的年度或特殊投保情形，請使用帳單。';
+    !ym.startsWith('2026-')?'此年度尚未支援費率試算，請用帳單。':missing.length?'只需核對缺少的欄位：'+missing.map(k=>fieldNames[k]).join('、')+'。':'這組級距、日數或費率無法試算，請核對或改用帳單。';
   return e;
 }
 function renderPremiumPanel(){
@@ -5222,7 +5249,7 @@ function prefillPremiumBasis(){
   const choice=$('premiumPerson').value+'|'+$('premiumMonth').value;
   const field=$('premiumLabor');
   if(field.dataset.choice===choice)return;
-  field.dataset.choice=choice;
+  field.dataset.choice=choice;$('premiumBasisChecked').checked=false;
   const ym=$('premiumMonth').value,id=$('premiumPerson').value,r=state.months[ym]?.[id],e=emp(id);
   const api=window.BhcsInsuranceHistory;
   const evidence=api?.pick(r,e?.insuranceGradeHistory,ym);
@@ -5245,6 +5272,7 @@ function prefillPremiumBasis(){
   field.dataset.split=split?'1':'';
   msg.dataset.tone=hints.every(x=>x.includes('生效）'))?'ok':'missing';
   $('premiumAddGradeHistory').hidden=!e||r?.employerPremium?.kind==='actual'||split||!['labor','health'].some(k=>evidence?.tiers?.[k]?.state!=='known');
+  $('premiumManual').open=!window.BhcsPremiumCarry?.inspect(state,id,ym)?.signature&&r?.employerPremium?.kind!=='actual';
   msg.textContent=(api?.estimateNeedsReview(r,e?.insuranceGradeHistory,ym)?'原試算與當月紀錄不符，已暫停納入年度成本。':basis?'已帶入這個月儲存的試算基礎。':'')+hints.join('；')+'。';
 }
 $('premiumAddGradeHistory').onclick=()=>{
@@ -5253,7 +5281,10 @@ $('premiumAddGradeHistory').onclick=()=>{
 };
 $('premiumMonth').onchange=()=>{clearPremiumDraft();renderPremiumPanel();};
 $('premiumPerson').onchange=()=>{prefillPremiumBasis();renderPremiumEstimate();};
-for(const id of Object.values(premiumInputs))$(id).oninput=renderPremiumEstimate;
+for(const id of Object.values(premiumInputs))$(id).oninput=()=>{
+  $('premiumBasisChecked').checked=false;renderPremiumEstimate();
+};
+$('premiumBasisChecked').onchange=renderPremiumEstimate;
 function premiumFingerprint(ym,rows){
   return JSON.stringify(rows.map(x=>[x.id,state.months[ym]?.[x.id]?.confirmed===true,state.months[ym]?.[x.id]?.confirmedAt,state.months[ym]?.[x.id]?.employerPremium]));
 }
@@ -5264,21 +5295,30 @@ async function storeEmployerPremium(ym,rows,kind,basis){
   if(!premiumPanelActive()||ym!==$('premiumMonth').value||!rows.length)throw Error('請回到保費核對並解鎖後再試。');
   const generation=premiumGeneration,key=sec.key,salt=sec.salt;
   return dataOp(async epoch=>{
-    if(!premiumPanelActive()||generation!==premiumGeneration||key!==sec.key||basis!==premiumFingerprint(ym,rows))throw Error('資料已變更，請重新檢查後再儲存。');
+    if(!premiumPanelActive()||generation!==premiumGeneration||key!==sec.key||(kind==='estimate'&&rows[0]?.id!==$('premiumPerson').value)||basis!==premiumFingerprint(ym,rows))throw Error('資料已變更，請重新檢查後再儲存。');
     const before=JSON.stringify(state),next=JSON.parse(before),at=new Date().toISOString();
     let updated=0;
     for(const x of rows){
       const r=next.months[ym]?.[x.id];
       if(!r?.confirmed||!r.snapshot)throw Error('只有已確認的員工月份可登記雇主保費。');
       if(kind==='estimate'&&r.employerPremium?.kind==='actual')throw Error('試算不可取代已核對的帳單。');
+      if(x.carry){
+        const evidence=window.BhcsPremiumCarry?.inspect(state,x.id,ym);
+        if(!evidence?.signature||evidence.signature!==x.carry)throw Error('上月或本月的投保資料已變動，請重新核對。');
+      }
       const record={...premiumClean(x),kind,at};
       if(!validEmployerPremium(record))throw Error('保費金額格式不符，未儲存。');
-      if(r.employerPremium?.kind===kind&&premiumFields.every(k=>r.employerPremium[k]===record[k])&&(kind!=='estimate'||JSON.stringify(r.employerPremium.basis)===JSON.stringify(x.basis)))continue;
-      if(kind==='estimate')record.basis=structuredClone(x.basis);
+      if(r.employerPremium?.kind===kind&&premiumFields.every(k=>r.employerPremium[k]===record[k])&&(kind!=='estimate'||r.employerPremium.basisChecked===true&&JSON.stringify(r.employerPremium.basis)===JSON.stringify(x.basis)))continue;
+      if(kind==='estimate'){
+        record.basis=structuredClone(x.basis);record.basisChecked=true;
+        if(x.previousMonth)record.basisFrom=x.previousMonth;
+      }else if(r.employerPremium?.basisChecked===true&&r.employerPremium?.basis&&premiumFields.every(k=>r.employerPremium[k]===record[k])){
+        record.basis=structuredClone(r.employerPremium.basis);record.basisChecked=true;
+      }
       r.employerPremium=record;updated++;
     }
     if(!updated)return 0;
-    next.log=[...(next.log||[]),{t:at,action:kind==='actual'?'核對雇主保費帳單':'登記雇主保費試算',detail:'更新 '+updated+' 人，不變更既有薪資快照',ym,emp:''}].slice(-3000);
+    next.log=[...(next.log||[]),{t:at,action:kind==='actual'?'核對雇主保費帳單':rows.some(x=>x.carry)?'確認投保未異動並沿用上月':'登記雇主保費試算',detail:'更新 '+updated+' 人，不變更既有薪資快照',ym,emp:''}].slice(-3000);
     await replaceLocalState(next,key,salt,epoch,before,sec.pendingCloud);
     savedOK();schedulePush();return updated;
   });
@@ -5343,6 +5383,19 @@ $('premiumApply').onclick=async()=>{
   }catch(err){premiumNotice(err.message);}
   finally{$('premiumApply').disabled=false;}
 };
+$('premiumCarryApply').onclick=async()=>{
+  const ym=$('premiumMonth').value,id=$('premiumPerson').value,offer=renderPremiumCarry();
+  if(!offer?.signature||!premiumPanelActive())return;
+  $('premiumCarryApply').disabled=true;
+  const rows=[{id,...premiumClean(offer.estimate),basis:offer.basis,carry:offer.signature,previousMonth:offer.prev}];
+  try{
+    await storeEmployerPremium(ym,rows,'estimate',premiumFingerprint(ym,rows));
+    delete $('premiumLabor').dataset.choice;
+    renderHistoryLookup();renderPremiumPanel();
+    premiumNotice('已沿用 '+offer.prev+' 的核對資料，儲存本月試算。收到帳單後仍可核對實際金額。');
+  }catch(e){premiumNotice(e.message);}
+  finally{renderPremiumCarry();}
+};
 $('premiumSaveEstimate').onclick=async()=>{
   const ym=$('premiumMonth').value,id=$('premiumPerson').value,d=renderPremiumEstimate();
   if(!d||$('premiumSaveEstimate').disabled)return;
@@ -5384,7 +5437,7 @@ function renderHistoryCost(p){
     '<p>雇主勞退 '+display(p.pension)+' 元｜雇主保費 '+(hasPremium?display(p.premiums)+' 元（僅已登記）':'尚未核對')+'。</p>'+
     (p.missingPension.length?'<p>缺雇主勞退：'+p.missingPension.map(esc).join('、')+'。</p>':'')+
     (next?'<p><button type="button" class="btn primary sm" data-next-premium>前往核對 '+esc(next.ym)+'</button></p>':needs.length?'<p>未核對月份僅存在雲端封存。此頁可查閱，不能覆寫舊封存。</p>':'')+
-    '<details><summary>逐月金額與來源</summary>'+p.months.map(m=>'<p>'+esc(m.ym)+'（'+esc(m.source)+'）｜應發 '+display(m.gross)+'｜實發 '+display(m.net)+'｜雇主勞退 '+(m.pension===null?'未記錄':display(m.pension))+'｜保費 '+(m.premium?display(m.premium.total)+'（'+(m.premium.kind==='actual'?'帳單':'試算')+'）':m.premiumStale?'級距已變動，請重新核對':'尚未核對')+
+    '<details><summary>逐月金額與來源</summary>'+p.months.map(m=>'<p>'+esc(m.ym)+'（'+esc(m.source)+'）｜應發 '+display(m.gross)+'｜實發 '+display(m.net)+'｜雇主勞退 '+(m.pension===null?'未記錄':display(m.pension))+'｜保費 '+(m.premium?display(m.premium.total)+'（'+(m.premium.kind==='actual'?'帳單':m.premium.from?'沿用 '+esc(m.premium.from)+' 試算':'試算')+'）':m.premiumStale?'級距已變動，請重新核對':'尚未核對')+
       (m.source==='帳冊'&&m.premium?.kind!=='actual'?' <button type="button" class="btn ghost tiny" data-open-premium="'+esc(m.ym)+'" aria-label="核對 '+esc(m.ym)+' 保費">核對</button>':'')+'</p>').join('')+'</details>';
   host.onclick=event=>{
     const b=event.target.closest('[data-next-premium],[data-open-premium]');
