@@ -853,7 +853,22 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <div class="f"><label>員工編號（對應打卡檔，可留空）</label><input id="e_empNo" placeholder="例：T26Q20P5012"></div>
         <div class="f"><label>計薪方式</label><select id="e_payType"><option value="monthly">月薪（全職）</option><option value="hourly">計時（部分工時）</option></select></div>
         <div class="f pt-m"><label>底薪（月）*</label><input id="e_base" class="num" type="number" placeholder="0"></div>
-        <div class="f pt-h"><label>時薪 *</label><input id="e_rate" class="num" type="number" placeholder="196"></div>
+        <div class="f pt-h"><label>時薪 *</label><input id="e_rate" class="num" type="number" min="0" inputmode="decimal" placeholder="輸入約定時薪"></div>
+        <div id="e_salarySchedule" style="grid-column:1/-1" hidden>
+          <details id="e_salaryDetails">
+            <summary>登記／編輯調薪</summary>
+            <div class="grid" style="padding:10px 0">
+              <div class="f"><label for="e_salaryMonth">生效月份</label>
+                <input id="e_salaryMonth" type="month" min="1900-01" max="2099-12" aria-describedby="e_salaryPreview"></div>
+              <div class="f"><label for="e_salaryAmount" id="e_salaryAmountLabel">調整後金額</label>
+                <input id="e_salaryAmount" type="number" inputmode="decimal" min="0" step="any" placeholder="留空就不調薪" aria-describedby="e_salaryPreview"></div>
+            </div>
+            <p id="e_salaryPreview" class="hint" aria-live="polite"></p>
+            <p class="hint">從所選月份的 1 日生效。先前月份與已確認薪資單不重算。其他員工設定不跟著排程；月中生效須另行核算。</p>
+          </details>
+          <div id="e_salaryHistory" class="hint"></div>
+        </div>
+        <p id="e_staffError" role="status" aria-live="polite" style="grid-column:1/-1;color:var(--neg)" hidden></p>
         <div class="f pt-h"><label>計薪工時依據</label><select id="e_hourBasis" disabled><option value="punch">打卡實際工時</option></select></div>
         <div class="f pt-h"><label>工時計算（按分鐘，不捨去）</label><select id="e_hourRound" disabled><option value="0">按分鐘計薪</option><option value="15">舊設定 15 分捨去（已停用）</option><option value="30">舊設定 30 分捨去（已停用）</option></select></div>
         <div class="f pt-m"><label class="chk"><input type="checkbox" id="e_fullTimeMonthly"> 本員工為全時月薪（已核對契約）</label><div class="hint">工時或契約變更時請重新核對；可用於整月最低工資檢查。</div></div>
@@ -1024,6 +1039,16 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 <div id="legacyWarning" style="position:fixed;bottom:0;left:0;right:0;z-index:10002;display:none;background:#fff3cd;color:#664d03;padding:10px 16px;font-size:13px"></div>
 
+<dialog id="staffDepartureDialog" aria-labelledby="staffDepartureHeading" style="max-width:min(92vw,450px);padding:22px;border:1px solid var(--line-strong);border-radius:14px;color:var(--text);background:#fff">
+  <h3 id="staffDepartureHeading">登記離職</h3>
+  <p>請填最後在職日。考勤、薪資與已確認的舊薪資單都會保留。</p>
+  <label for="staffDepartureDate">最後在職日</label>
+  <input id="staffDepartureDate" type="date" aria-describedby="staffDepartureError">
+  <p id="staffDepartureError" role="status" aria-live="polite" style="color:var(--neg)"></p>
+  <div class="toolbar"><button type="button" class="btn ghost" onclick="$('staffDepartureDialog').close()">取消</button>
+    <button type="button" class="btn primary" id="staffDepartureSave" onclick="saveStaffDeparture()">儲存離職日</button></div>
+</dialog>
+
 <!-- 鎖定畫面 -->
 <div id="lockOverlay"><div class="lockbox">
   <div style="font-size:18px;font-weight:800;margin-bottom:4px">百宏文教機構 · 薪資系統</div>
@@ -1174,6 +1199,47 @@ function normRec(r){const b=blankRec();for(const k in b)if(r[k]==null)r[k]=b[k];
 function mrec(id,ym){ym=ym||curYM();const M=state.months[ym]||(state.months[ym]={});if(!M[id])M[id]=blankRec();return normRec(M[id]);}
 function peekRec(id,ym){const M=state.months[ym];return M&&M[id]?normRec(M[id]):null;}
 function emp(id){return state.employees.find(x=>x.id===id);}
+function salaryMonthKey(ym){return typeof ym==='string'&&/^(19[0-9]{2}|20[0-9]{2})-(0[1-9]|1[0-2])$/.test(ym);}
+function validFixedSalary(n){return typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=10000000;}
+function datedSalary(e,ym){
+  if(!e||!salaryMonthKey(ym)||!Array.isArray(e.salaryChanges)||!e.salaryChanges.length)return e;
+  const f=e.payType==='hourly'?'rate':'base';
+  const x=e.salaryChanges.filter(x=>salaryMonthKey(x?.month)&&x.field===f&&validFixedSalary(x.amount)&&x.month<=ym)
+    .sort((a,b)=>b.month.localeCompare(a.month))[0];
+  return x?{...e,[f]:x.amount}:e;
+}
+function staffHasPayroll(eid){
+  // Only an empty setup/simulation row can be discarded with an unused profile.
+  const blank=blankRec();
+  const same=(x,y)=>{
+    if(x===y)return true;
+    if(x==null||y==null||typeof x!=='object'||typeof y!=='object'||Array.isArray(x)!==Array.isArray(y))return false;
+    const keys=Object.keys(x);return keys.length===Object.keys(y).length&&keys.every(k=>Object.hasOwn(y,k)&&same(x[k],y[k]));
+  };
+  return Object.values(state.months||{}).some(m=>Object.hasOwn(m||{},eid)&&!same(m[eid],blank));
+}
+function staffFeedback(msg){
+  const box=$('e_staffError');box.hidden=!msg;box.textContent=msg||'';
+  if(msg)toast(msg);
+}
+function renderStaffSalaryHistory(e){
+  const box=$('e_salaryHistory');if(!box)return;
+  const entries=(e?.salaryChanges||[]).filter(x=>salaryMonthKey(x?.month)&&validFixedSalary(x.amount));
+  box.textContent=!e?'':'表單目前顯示 '+curYM()+' 的金額。'+(entries.length?' 已登記：'+entries.map(x=>x.month+' '+(x.field==='rate'?'時薪 ':'底薪 ')+N(x.amount)).join('、'):' 尚未登記帶生效月份的調薪。');
+}
+function refreshStaffSalaryEditor(){
+  const e=emp($('e_id').value),sameType=!!e&&$('e_payType').value===e.payType;
+  $('e_base').readOnly=$('e_rate').readOnly=sameType;
+  $('e_salarySchedule').hidden=!sameType;
+  if(!sameType){$('e_salaryMonth').value=$('e_salaryAmount').value='';$('e_salaryDetails').open=false;return;}
+  const month=$('e_salaryMonth').value,field=e.payType==='hourly'?'rate':'base',label=field==='rate'?'時薪':'底薪';
+  $('e_salaryAmountLabel').textContent='調整後'+label;
+  const exists=(e.salaryChanges||[]).some(x=>x.field===field&&x.month===month);
+  $('e_salaryPreview').textContent=salaryMonthKey(month)?
+    month+' 目前適用'+label+'：'+N(datedSalary(e,month)[field]||0)+' 元。'+(exists?'輸入新金額會取代該月原有的調薪設定。':'留空不變更。'):
+    '先選生效月份，就能看到該月原本的金額。';
+}
+function staffSameName(name){return String(name).normalize('NFKC').replace(/\s+/g,'');}
 
 function migrateV2(old,ym){
   const s={version:3,settings:Object.assign(DEF_SETTINGS(),old.settings||{}),employees:[],months:{}};
@@ -2178,7 +2244,7 @@ function refXFor(e,ym){const R=ymRange(ym),l=pd(e.leave);return (l!=null&&l<R.en
 
 /* ===== 遲到早退 ===== */
 const wageDeductionYuan=amount=>Math.floor(Math.max(0,amount)+1e-9);
-function processLate(e,r,ym,LS){const L=lateRaw(e,r);let pol=e.lateePolicy||'annualOffset';
+function processLate(e,r,ym,LS){e=datedSalary(e,ym);const L=lateRaw(e,r);let pol=e.lateePolicy||'annualOffset';
   // 計時人員依打卡實際工時計薪，不以特休抵遲到早退。
   if(isHourly(e)&&pol==='annualOffset')pol=e.lateFallback==='deduct'?'deduct':e.lateFallback==='void'?'voidPerfect':'both';
   Object.assign(L,{deduct:0,voids:false,offsetDays:0,offsetFallback:false});
@@ -2438,9 +2504,12 @@ function bonusSourceFingerprint(eid,month){
   const {days,otEvents,att,annualEvents,lateEvents,absChoice,schoolPay,overrides,items}=r;
   const source=r.confirmed&&r.snapshot?['confirmed',r.confirmedAt,r.snapshot]:
     ['draft',days||[],otEvents||[],att||{},annualEvents||[],lateEvents||[],absChoice||{},schoolPay??null,overrides||{},items||[]];
+  const current=emp(eid),effective=datedSalary(current,month);
+  if(!r.confirmed&&current&&effective!==current)source.push(['調薪生效',effective.base,effective.rate]);
   return hashStr(JSON.stringify(source));
 }
 function bonusSeparateSig(e,ym,r,months){
+  e=datedSalary(e,ym);
   const b=r.schoolPay;
   return JSON.stringify([2,ym,e.id,b?.mode,b?.bonus,b?.bonusNote,b?.bonusBasis,e.laborGrade,e.pensionWage,e.healthGrade,e.insAuto,e.pensionSelf,e.base,e.fixedItems,
     months.map(m=>[m,bonusSourceFingerprint(e.id,m)])]);
@@ -2485,6 +2554,7 @@ function validRestLeaveNote(e,note){
   });
 }
 function restLeaveReviewSig(e,ym,r,date,hr,amount,note){
+  e=datedSalary(e,ym);
   const forDate=rows=>(rows||[]).filter(x=>normDate(x.date)===date);
   const wageInput=[e.payType,e.base,e.rate,e.perfect,e.summer,e.wagePerfect,e.wageSummer,
     (e.fixedItems||[]).filter(x=>x.type==='add'&&x.wage!==false).map(x=>[x.amount,x.wage]),
@@ -2645,6 +2715,7 @@ function compute(e,ym){ym=ym||curYM();const r=mrec(e.id,ym);
   if(r.confirmed&&r.snapshot)return Object.assign({},r.snapshot,{confirmed:true,locked:true});
   return computeLive(e,ym,r);}
 function computeLive(e,ym,r,budgetEvidence=null){
+  e=datedSalary(e,ym);
   const minimum=minimumWageFor(ym),salaryYear=String(ym).slice(0,4);
   const hrly=isHourly(e),pr=employment(e,ym),refX=refXFor(e,ym),school=schoolSplit(e,ym,r,pr);
   const annualDw=school?.annualValid?school.cfg.annualDay:daily(e);
@@ -3085,7 +3156,9 @@ function visibleRows(c,arr){const core=c.payType==='hourly'?['工時工資','勞
 function renderEmp(){
   const box=$('empList');const ym=curYM();
   if(!state.employees.length){box.innerHTML='<div class="empty"><div class="big">尚未建立員工</div>點「新增員工」開始，或匯入先前的備份檔。</div>';return;}
-  box.innerHTML=state.employees.map(e=>{const c=compute(e,ym),refX=refXFor(e,ym);
+  box.innerHTML=state.employees.map(raw=>{const e=datedSalary(raw,ym),rec=state.months[ym]?.[e.id];
+    const c=rec?.confirmed&&rec.snapshot?rec.snapshot:computeLive(e,ym,rec?normRec(structuredClone(rec)):blankRec()),refX=refXFor(e,ym);
+    const protectedRecord=staffHasPayroll(e.id)||e.salaryChanges?.length,membership=employment(e,ym);
     const sys=e.leaveSystem==='cal'?'曆年制':'週年制';
     return `<div class="emp"><h3>${esc(e.name)}</h3><div class="role">${esc(e.role||'—')}</div>
       <dl>
@@ -3096,10 +3169,11 @@ function renderEmp(){
         <dt>年資</dt><dd>${serviceText(e.hire,refX)}</dd>
         <dt>特休（${sys}）</dt><dd>${c.leaveCur?'剩 '+c.annualLeft+' 日':'—'}</dd>
       </dl>
-      ${!c.pr.employed?'<div style="margin-top:10px;font-size:12px;color:var(--neg)">本月未在職</div>':c.pr.partial?`<div style="margin-top:10px;font-size:12px;color:var(--gold)">破月：本月在職 ${c.pr.inDays}/${c.pr.monthDays} 日</div>`:''}
+      ${!membership.employed?'<div style="margin-top:10px;font-size:12px;color:var(--neg)">本月未在職</div>':membership.partial?`<div style="margin-top:10px;font-size:12px;color:var(--gold)">破月：本月在職 ${membership.inDays}/${membership.monthDays} 日</div>`:''}
       <div class="actions">
         <button class="btn ghost sm" onclick="openEmp('${e.id}')">編輯</button>
-        <button class="btn danger sm" onclick="delEmp('${e.id}')">刪除</button>
+        <button class="btn ghost sm" onclick="recordStaffDeparture('${e.id}')">${e.leave?'查看／更正離職日':'登記離職'}</button>
+        ${protectedRecord?'<span class="hint">已有考勤或薪資，保留紀錄</span>':`<button class="btn danger sm" onclick="delEmp('${e.id}')">刪除未使用資料</button>`}
       </div></div>`;}).join('');
 }
 function setProrateBase(v){state.settings.prorateBase=v;save();renderActive();}
@@ -3122,7 +3196,7 @@ function formEmp(){return {payType:$('e_payType').value,rate:+$('e_rate').value|
 function gradeFromBase(){const f=formEmp();const b=isHourly(f)?0:f.base+(f.wagePerfect?f.perfect:0);if(isHourly(f)){toast('計時人員請依實際月薪資手動選擇級距');return;}if(!b){toast('請先填底薪');return;}
   const lg=(LABOR.find(x=>x[0]>=b)||LABOR[LABOR.length-1])[0],hg=(HEALTH.find(x=>x[0]>=b)||HEALTH[HEALTH.length-1])[0];
   $('e_laborGrade').value=lg;$('e_healthGrade').value=hg;insCalc();updateInsuranceCurrentFields();toast('已依每月工資 '+N(b)+' 帶入級距');}
-function wageHint(){const f=formEmp(),h=isHourly(f),minimum=minimumWageFor(curYM());document.querySelectorAll('.pt-m').forEach(x=>x.style.display=h?'none':'');document.querySelectorAll('.pt-h').forEach(x=>x.style.display=h?'':'none');
+function wageHint(){const f=formEmp(),h=isHourly(f),ym=curYM(),minimum=minimumWageFor(ym);document.querySelectorAll('.pt-m').forEach(x=>x.style.display=h?'none':'');document.querySelectorAll('.pt-h').forEach(x=>x.style.display=h?'':'none');
   let t=h?`時薪 ${N(hourly(f))}　加班費以時薪為基礎`:`工資基礎 ${N(wageBase(f))}　時薪 ${N(hourly(f))}　日薪 ${N(daily(f))}`;
   if(!minimum)t+='　⚠ 所選薪資月份最低工資尚未驗證';else{if(h&&f.rate>0&&f.rate<minimum.hour)t+=`　⚠ 低於所選月份最低工資 ${minimum.hour}`;if(!h&&f.base>0&&wageBase(f)<minimum.month)t+=`　⚠ 低於所選月份最低工資 ${N(minimum.month)}`;}$('wageInfo').textContent=t;}
 function seniorityCalc(){const f=formEmp();const refX=refXFor(f,curYM());
@@ -3133,7 +3207,9 @@ function seniorityCalc(){const f=formEmp();const refX=refXFor(f,curYM());
   $('annualHint').innerHTML=(cur?`本期（${esc(cur.label)}，${fdS(cur.start)}–${fdS(cur.end-DAY)}）特休 <b>${cur.days}</b> 日`:'尚未取得特休')+(nx?`　·　下次 ${fdS(nx.start)} 給 ${nx.days} 日`:'');}
 
 function openEmp(id){
-  buildGradeOptions();const e=id?emp(id):null;
+  buildGradeOptions();const e=id?datedSalary(emp(id),curYM()):null;
+  $('e_salaryMonth').value=$('e_salaryAmount').value='';$('e_salaryDetails').open=false;
+  renderStaffSalaryHistory(e);staffFeedback('');
   $('empModalTitle').textContent=e?'編輯員工':'新增員工';$('e_id').value=e?e.id:'';
   const g=(k,d='')=>e?(e[k]??d):d;
   ['name','role','empNo','base','summer','perfect','labor','health','meal','hire','leave','priorAsOf'].forEach(k=>$('e_'+k).value=g(k));
@@ -3154,7 +3230,7 @@ function openEmp(id){
   const T=sc.tpl||{type:'work'};$('sc_t_type').value=T.type||'work';SC_F.forEach(([x,k])=>$('sc_t_'+x).value=T[k]||'');applyTpl();
   $('e_brkMin').value=e&&+e.brkMin?e.brkMin:'';$('e_brkAfter').value=e&&+e.brkAfter?e.brkAfter:'';
   $('e_lateUnit').value=g('lateUnit',String(state.settings.absUnit??30));renderFixedItems((e&&e.fixedItems)||[]);
-  insCalc();wageHint();seniorityCalc();$('empModal').classList.add('on');}
+  refreshStaffSalaryEditor();insCalc();wageHint();seniorityCalc();$('empModal').classList.add('on');}
 /* 快速排班：勾選的日子套用「快速」列 */
 const SC_F=[['s','start'],['e','end'],['ss','sStart'],['se','sEnd'],['ws','wStart'],['we','wEnd']];
 function readSc(k){const o={type:$('sc_'+k+'_type').value};SC_F.forEach(([x,f])=>o[f]=$('sc_'+k+'_'+x).value);return o;}
@@ -3249,7 +3325,9 @@ function employeeInsuranceEdits(old,rec){
   return api.update(old?.insuranceGradeHistory,changes,new Date().toISOString());
 }
 function saveEmp(){
-  const name=$('e_name').value.trim();if(!name){toast('請輸入姓名');return;}
+  if(!payrollOutputSessionReady()||persistence.error){staffFeedback('請先解鎖並確認帳冊可寫入。');return;}
+  staffFeedback('');
+  const name=$('e_name').value.trim();if(!name){staffFeedback('請輸入姓名。');return;}
   const num=id=>{const v=$(id).value;return v===''?0:+v;};
   const id=$('e_id').value||('e'+Date.now().toString(36));
   if($('e_leave').value&&$('e_hire').value&&$('e_leave').value<$('e_hire').value){toast('離職日早於到職日');return;}
@@ -3264,6 +3342,52 @@ function saveEmp(){
     brkMin:num('e_brkMin'),brkAfter:num('e_brkAfter'),lateUnit:$('e_lateUnit').value,lateFallback:$('e_lateFallback').value,fixedItems:readFixedItems(),
     sched:Object.assign({tpl:readSc('t')},Object.fromEntries([0,1,2,3,4,5,6].map(i=>{applyTpl();return ['d'+i,Object.assign(readSc('d'+i),{useTpl:$('sc_d'+i+'_use').checked})];})))};
   const i=state.employees.findIndex(x=>x.id===id),old=state.employees[i];
+  if((!old||$('e_hire').value)&&!payrollISODate(rec.hire)){staffFeedback('請填有效的到職日。');$('e_hire').focus();return;}
+  const f=rec.payType==='hourly'?'rate':'base',label=f==='rate'?'時薪':'底薪';
+  if((!old||rec.payType!==old.payType)&&!validFixedSalary(rec[f])){staffFeedback('請填大於 0 的'+label+'，不可空白或填 0。');$('e_'+f).focus();return;}
+  if(old&&rec.payType!==old.payType&&(staffHasPayroll(id)||old.salaryChanges?.length)){
+    staffFeedback('已有考勤、薪資或調薪紀錄，不能直接切換月薪／計時，以免舊月份改用另一種算法。');return;
+  }
+  if((!old||staffSameName(old.name)!==staffSameName(name))&&state.employees.some(e=>e.id!==id&&staffSameName(e.name)===staffSameName(name))&&
+     !confirm('名冊已有同名員工。以姓名匯入考勤或投保名冊時，不能自動辨別；請先確認同名帳號如何對應。仍要儲存？'))return;
+  const amount=$('e_salaryAmount'),month=$('e_salaryMonth').value;
+  const changed=old&&rec.payType===old.payType&&(amount.value!==''||amount.validity.badInput);
+  const desired=changed?Number(amount.value):rec[f];
+  let adjustment=null;
+  if(changed){
+    if(amount.validity.badInput||!validFixedSalary(desired)){staffFeedback('請填大於 0 的調整後'+label+'。');amount.focus();return;}
+    if(!salaryMonthKey(month)){staffFeedback('調整'+label+'請選生效月份。以該月 1 日起算。');$('e_salaryMonth').focus();return;}
+    if(rec.hire&&month<rec.hire.slice(0,7)){staffFeedback('生效月份不可早於到職月份。');return;}
+    if(rec.leave&&month>rec.leave.slice(0,7)){staffFeedback('生效月份不可晚於離職月份。');return;}
+    const before=Number(datedSalary(old,month)[f]||0);
+    if(before!==desired){
+      const payExtras=x=>JSON.stringify([Number(x.perfect||0),Number(x.summer||0),Number(x.otFixed||0),x.wagePerfect!==false,x.wageSummer!==false,
+        (x.fixedItems||[]).map(y=>[y.name,y.type,Number(y.amount||0),y.wage!==false])]);
+      if(payExtras(old)!==payExtras(rec)){staffFeedback('請把全勤、津貼、定額加班費或固定加減項的變更另行儲存；它們不會跟著底薪／時薪生效。');return;}
+      const next=(old.salaryChanges||[]).filter(x=>x.field===f&&x.month>month).map(x=>x.month).sort()[0];
+      const chosen=minimumWageFor(month);
+      if(chosen&&(f==='rate'&&desired<chosen.hour||f==='base'&&clearlyFullTimeMonthly(rec,month)&&wageBase({...rec,[f]:desired})<chosen.month)){
+        staffFeedback(month+' 的'+label+'未達系統該年度最低工資檢查，請先核對正常工資。');return;
+      }
+      const replacing=(old.salaryChanges||[]).some(x=>x.field===f&&x.month===month);
+      const through=next?new Date(Date.UTC(+next.slice(0,4),+next.slice(5)-2,1)).toISOString().slice(0,7):'下次調薪前';
+      if(!confirm((replacing?'取代該月原有的調薪設定：':'新增調薪：')+month+'-01 起 '+label+' '+N(before)+' → '+N(desired)+' 元。適用 '+month+' 至 '+through+' 的未確認薪資，已確認不重算。確定儲存？'))return;
+      adjustment={month,field:f,amount:desired,before};
+    }
+  }
+  if(!old){
+    const first=minimumWageFor(rec.hire.slice(0,7));
+    if(first&&(f==='rate'&&desired<first.hour||f==='base'&&clearlyFullTimeMonthly(rec,rec.hire.slice(0,7))&&wageBase(rec)<first.month)){
+      staffFeedback('到職月份的'+label+'未達系統最低工資檢查，請核對後再儲存。');return;
+    }
+  }
+  if(old&&rec.payType===old.payType){
+    // Baseline remains the salary used before the first scheduled change.
+    rec.base=old.base;rec.rate=old.rate;
+    if(old.salaryChanges)rec.salaryChanges=old.salaryChanges;
+    if(adjustment)rec.salaryChanges=[...(old.salaryChanges||[]).filter(x=>x.month!==adjustment.month||x.field!==f),
+      {month,field:f,amount:desired,at:new Date().toISOString()}].sort((a,b)=>a.month.localeCompare(b.month));
+  }
   let grades;
   try{grades=employeeInsuranceEdits(old,rec);}catch(e){toast(e.message);return;}
   if(old&&['labor','health'].some(k=>String(old[k+'Grade']??'none')!==rec[k+'Grade'])&&
@@ -3271,13 +3395,36 @@ function saveEmp(){
   if(grades||old?.insuranceGradeHistory)rec.insuranceGradeHistory=grades?.history??old.insuranceGradeHistory;
   addLog(i>=0?'修改員工資料':'新增員工',empDiff(i>=0?state.employees[i]:null,rec),'',null);
   if(i>=0){rec.leaveWageBases=state.employees[i].leaveWageBases;rec.calendarPlans=state.employees[i].calendarPlans;rec.annualReserve=state.employees[i].annualReserve;state.employees[i]=rec;}else state.employees.push(rec);state.log[state.log.length-1].emp=name;
+  if(adjustment)addLog('登記調薪生效月份',adjustment.month+'-01 '+label+' '+N(adjustment.before)+' → '+N(adjustment.amount),adjustment.month,id);
   for(const change of grades?.edits||[]){
     const {k,entry,old:oldGrade}=change,label=k==='labor'?'勞保':'健保';
     addLog('登記'+label+'級距生效日',entry.from+'：'+(oldGrade?oldGrade+' → ':'')+entry.grade,entry.from.slice(0,7),id);
   }
   save();renderEmp();closeEmp();toast('已儲存 '+name);}
-function delEmp(id){const e=emp(id);if(!confirm('確定刪除「'+e.name+'」？所有月份的資料都會一併刪除。'))return;
-  addLog('刪除員工',e.name);state.employees=state.employees.filter(x=>x.id!==id);Object.values(state.months).forEach(M=>delete M[id]);save();renderEmp();toast('已刪除');}
+function recordStaffDeparture(id){
+  if(!payrollOutputSessionReady())return;
+  const e=emp(id);if(!e)return;
+  const dlg=$('staffDepartureDialog'),date=$('staffDepartureDate');
+  dlg.dataset.eid=id;date.value=e.leave||'';date.min=e.hire||'1900-01-01';
+  $('staffDepartureHeading').textContent='登記離職｜'+e.name;$('staffDepartureError').textContent='';
+  if(!dlg.open)dlg.showModal();date.focus();
+}
+function saveStaffDeparture(){
+  const dlg=$('staffDepartureDialog'),e=emp(dlg.dataset.eid),date=payrollISODate($('staffDepartureDate').value);
+  if(!dlg.open||!e||!payrollOutputSessionReady()||persistence.error){$('staffDepartureError').textContent='帳冊未就緒，未儲存。';return;}
+  if(!date||e.hire&&date<e.hire){$('staffDepartureError').textContent='請填不早於到職日的有效日期。';return;}
+  if(date===e.leave){dlg.close();return;}
+  addLog('登記離職日',(e.leave||'未記錄')+' → '+date+'（保留歷史薪資）',date.slice(0,7),e.id);
+  e.leave=date;save();dlg.close();renderEmp();toast('已登記離職日，歷史薪資不變。');
+}
+function delEmp(id){
+  if(!payrollOutputSessionReady())return;
+  const e=emp(id);if(!e)return;
+  if(staffHasPayroll(id)||e.salaryChanges?.length){toast('已有考勤、薪資或調薪紀錄，不能刪除。請改用「登記離職」。');return;}
+  if(!confirm('確定刪除尚未有考勤、薪資或調薪紀錄的「'+e.name+'」？'))return;
+  addLog('刪除未使用的員工資料',e.name);state.employees=state.employees.filter(x=>x.id!==id);
+  Object.values(state.months).forEach(M=>delete M[id]);save();renderEmp();toast('已刪除未使用的員工資料。');
+}
 
 async function exportData(){if(!localDB.loaded||sec.locked||persistence.loadBlocked){toast('請先解鎖，損壞資料請使用原始檔復原匯出');return;}const key=sec.key,salt=sec.salt;addLog('匯出備份',key?'加密':'明文');const text=JSON.stringify(state);save();
   try{const body=key?JSON.stringify(await encStr(text,key,salt)):text;dl(new Blob([body],{type:'application/json'}),'百宏薪資備份_'+pTag()+(key?'_加密':'')+'.json');toast(key?'已匯出加密備份（需匯出時的密碼才能匯入）':'已匯出備份（含所有月份）');}
@@ -3745,7 +3892,7 @@ const DET={attLeave:{title:'已登記請假明細'},items:{title:'本月獎金�
 function openDet(id,kind,origin){det={id,kind,origin};$('detTitle').textContent=DET[kind].title+' · '+emp(id).name+'（'+curYM()+'）';renderDet();$('detModal').classList.add('on');if(kind==='items')$('d_name')?.focus();}
 function closeDet(){$('detModal').classList.remove('on');if(activeView()==='leaveDesk'){renderLeaveDesk();$('ldCalendar').focus();}else if(activeView()==='workbench')workbenchRefocus();else if(det.kind==='items'&&activeView()==='slip'){renderSlips();const card=det.origin==='slip',key=card?'payrollItems':'adjItems';const source=card?$('slips'):$('adjBody');workbenchFocus([...source.querySelectorAll(card?'[data-payroll-items]':'[data-adj-items]')].find(el=>el.dataset[key]===det.id));}else renderAtt();}
 function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail();if(det.kind==='day')return renderDay();if(det.kind==='items')return renderItems();
-  const e=emp(det.id),m=mrec(e.id),arr=m[DET[det.kind].key],lock=m.confirmed,dis=lock?' disabled':'',hr=hourly(e);
+  const e=datedSalary(emp(det.id),curYM()),m=mrec(e.id),arr=m[DET[det.kind].key],lock=m.confirmed,dis=lock?' disabled':'',hr=hourly(e);
   const typeSel=(v,attr)=>`<select ${attr}${dis}>${Object.entries(OT_T).map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${t}</option>`).join('')}</select>`;
   const del=i=>lock?'':`<button class="btn danger tiny" onclick="rmDet(${i})">刪</button>`;
   const dateCell=(ev,i)=>`<input class="date" type="date" value="${esc(ev.date||'')}"${dis} onchange="editDet(${i},'date',this.value)">`;
@@ -4657,7 +4804,7 @@ function renderLeave(){
       <td class="num">${c?c.days:'—'}</td><td class="num">${c&&c.carryIn?D2(c.carryIn):c&&c.negIn?`<span style="color:var(--neg)">${D2(c.negIn)}</span><br><small>上期透支抵充</small>`:'—'}</td><td class="num">${c?D2(c.used):'—'}</td>
       <td class="num" style="font-weight:700;color:${rem<0?'var(--neg)':'var(--pos)'}">${c?rem:'—'}</td><td class="num">${c?D2(rem*HPD):'—'}</td>
       <td>${nx&&(!e.leave||nx.start<=pd(e.leave))?fdS(nx.start)+' 給 '+nx.days+' 日':'—'}</td>
-      <td class="num">${e.leaveSystem==='cal'&&c&&rem>0?`${rem} 日<br><span style="font-size:11px;color:var(--muted)">≈ ${N(rem*daily(e))}（${new Date(c.end-DAY).getUTCFullYear()}/12 薪資）</span>`:e.leaveSystem==='cal'?'—':'<span style="font-size:11.5px;color:var(--muted)">週年制：'+(c?fdS(c.end-DAY)+' 結算':'—')+'</span>'}</td></tr>`;}).join('');}
+      <td class="num">${e.leaveSystem==='cal'&&c&&rem>0?`${rem} 日<br><span style="font-size:11px;color:var(--muted)">≈ ${N(rem*daily(datedSalary(e,ymOf(c.end-DAY))))}（${new Date(c.end-DAY).getUTCFullYear()}/12 薪資）</span>`:e.leaveSystem==='cal'?'—':'<span style="font-size:11.5px;color:var(--muted)">週年制：'+(c?fdS(c.end-DAY)+' 結算':'—')+'</span>'}</td></tr>`;}).join('');}
 function renderQuick(){
   const out=$('quickOut'),h=pd($('q_hire').value),t=pd($('q_term').value);
   if(h==null){out.innerHTML='<p style="font-size:13px;color:var(--muted)">請輸入到職日期。</p>';return;}
@@ -4810,7 +4957,7 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
 function maskData(on){if(on){clearHistoryDetails();archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
-function showLock(message=''){closeExtraBudget();closeLeavePortal();sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
+function showLock(message=''){closeExtraBudget();closeLeavePortal();const departure=$('staffDepartureDialog');if(departure?.open)departure.close();if(departure){delete departure.dataset.eid;$('staffDepartureDate').value='';$('staffDepartureHeading').textContent='登記離職';$('staffDepartureError').textContent='';}sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
 function hideLock(){sec.locked=false;maskData(false);$('lockOverlay').classList.remove('on');$('lockPass').value='';}
@@ -6451,10 +6598,11 @@ function bootUI(){setPayDateDefault();$('hhOff').checked=state.settings.hourlyHo
   ['summerStart','summerEnd','winterStart','winterEnd'].forEach(k=>$('ss_'+k).value=(state.settings.seasons||{})[k]||'');renderActive();resetIdle();
   renderProtectionStatus();}
 $('holidayList').addEventListener('change',()=>{state.settings.holidays=$('holidayList').value;addLog('修改國定假日清單','');save();renderActive();toast('已更新假日清單');});
-$('e_payType').addEventListener('change',wageHint);$('e_rate').addEventListener('input',wageHint);
+$('e_payType').addEventListener('change',()=>{refreshStaffSalaryEditor();wageHint();});
+$('e_salaryMonth').addEventListener('input',refreshStaffSalaryEditor);
 ['summerStart','summerEnd','winterStart','winterEnd'].forEach(k=>{const el=$('ss_'+k);
   el.addEventListener('change',()=>{state.settings.seasons=Object.assign({},state.settings.seasons,{[k]:el.value});addLog('修改寒暑假期間',k+' → '+el.value);save();renderActive();toast('已更新寒暑假期間');});});
-['e_base','e_summer','e_perfect','e_wagePerfect','e_wageSummer'].forEach(id=>$(id).addEventListener('input',wageHint));
+['e_base','e_rate','e_summer','e_perfect','e_wagePerfect','e_wageSummer'].forEach(id=>$(id).addEventListener('input',wageHint));
 ['e_hire','e_leave','e_leaveSystem'].forEach(id=>$(id).addEventListener('change',seniorityCalc));
 ['pYear','pMonth'].forEach(id=>$(id).addEventListener('change',()=>{setPayDateDefault();alignArchiveMonthPicker();renderActive();}));
 $('payDate').addEventListener('change',ev=>setPayrollPlannedDate(ev.target.value));
