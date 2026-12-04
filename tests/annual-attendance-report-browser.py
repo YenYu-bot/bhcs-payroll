@@ -32,6 +32,7 @@ def check(browser,url,width):
     }""")
     before=page.evaluate('JSON.stringify(state)')
     page.locator('#stepNav [data-v=history]').click()
+    page.locator('[data-history-tab=annual]').click()
     page.locator('#annualAttendanceSection summary').click()
     report=page.locator('#annualAttendanceReport')
     select=report.get_by_role('combobox',name='查看員工')

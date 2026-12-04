@@ -1,0 +1,80 @@
+"""Read/write the synthetic employer premium record through the real history UI."""
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import expect, sync_playwright
+
+def check(b,url,width):
+    c=b.new_context(viewport={'width':width,'height':880})
+    p=c.new_page()
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.on('dialog',lambda d:d.accept())
+    p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url) else r.abort())
+    p.goto(url);p.evaluate('async()=>{await storageReady}')
+    p.get_by_role('button',name='建立全新空白資料').click()
+    p.wait_for_function('payrollOutputSessionReady()')
+    p.set_default_timeout(6000)
+    p.evaluate("""async()=>{
+      state.employees=[{id:'synthetic',name:'合成甲',payType:'monthly',base:36000,hire:'2025-12-01',sched:defaultSched()}];
+      const r=mrec('synthetic','2026-06');
+      r.confirmed=true;r.confirmedAt='2026-07-02T00:00:00.000Z';
+      r.snapshot={gross:36000,totalDed:3000,net:33000,pensionEr:2160,payrollIdentity:{name:'合成甲'}};
+      await save();
+      sec.salt=crypto.getRandomValues(new Uint8Array(16));sec.key=await deriveKey('synthetic-only',sec.salt);
+      await save();
+    }""")
+    tab=lambda k:p.locator(f'[data-history-tab={k}]')
+    p.locator('#stepNav [data-v=history]').click()
+    expect(tab('month')).to_have_attribute('aria-pressed','true')
+    expect(p.locator('#historyAnnualPanel')).to_be_hidden()
+    expect(p.locator('#payHistorySlip')).to_contain_text('33,000')
+    snapshot=p.evaluate("JSON.stringify(state.months['2026-06'].synthetic.snapshot)")
+    tab('premiums').click()
+    expect(p.locator('#historyMonthPanel')).to_be_hidden()
+    expect(p.locator('#premiumRoster')).to_contain_text('未記錄')
+    for key,value in [('Labor','29500'),('Employment','29500'),('Accident','29500'),('Days','30'),('Rate','0.21'),('Health','29500')]:
+        p.locator('#premium'+key).fill(value)
+    expect(p.locator('#premiumEstimate')).to_contain_text('4,072')
+    p.locator('#premiumSaveEstimate').click()
+    expect(p.locator('#premiumRoster')).to_contain_text('試算')
+    tab('annual').click()
+    expect(p.locator('#payCostSummary')).to_contain_text('42,232')
+    expect(p.locator('#payCostSummary')).to_contain_text('含試算')
+    tab('premiums').click()
+    def upload(data):
+        p.locator('#premiumFile').set_input_files({'name':'test.csv','mimeType':'text/csv','buffer':('月份,姓名,勞保雇主負擔,就保雇主負擔,職災雇主負擔,健保雇主負擔\n'+data).encode()})
+    upload('2026-07,合成甲,2375,207,62,1499')
+    expect(p.locator('#premiumApply')).to_be_hidden()
+    expect(p.locator('#premiumMessage')).not_to_be_empty()
+    upload('2026-06,合成甲,2375,207,62,1499')
+    expect(p.locator('#premiumPreview')).to_contain_text('尚未寫入')
+    assert p.evaluate("state.months['2026-06'].synthetic.employerPremium.kind")=='estimate'
+    p.locator('#premiumApply').click()
+    expect(p.locator('#premiumRoster')).to_contain_text('帳單核對')
+    expect(p.locator('#premiumSaveEstimate')).to_be_disabled()
+    tab('annual').click()
+    expect(p.locator('#payCostSummary')).to_contain_text('42,303')
+    expect(p.locator('#payCostSummary')).to_contain_text('帳單核對')
+    checks=p.evaluate("""()=>{const r=state.months['2026-06'].synthetic;return [
+      JSON.stringify(r.snapshot),!!storeGet(ENCKEY),storeGet(KEY),
+      monthArchivePayload(state,'2026-06').people[0].record.employerPremium.kind,
+      document.documentElement.scrollWidth<=innerWidth,
+      state.log.filter(x=>x.action==='核對雇主保費帳單').length
+    ];}""")
+    assert checks==[snapshot,True,None,'actual',True,1],checks
+    assert not errors,errors
+    c.close()
+    print(f'PASS Chromium {width}: panel switch, estimate, import preview, historical actual cost, immutable payslip, encrypted storage')
+
+if __name__=='__main__':
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=Path(__file__).resolve().parents[1])) as server,sync_playwright() as pw:
+        Thread(target=server.serve_forever,daemon=True).start()
+        browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox'])
+        try:
+            for w in [390,1280]:
+                check(browser,f'http://127.0.0.1:{server.server_port}/',w)
+        finally:
+            browser.close();server.shutdown()
