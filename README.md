@@ -78,3 +78,5 @@
 ## 請假 Firebase 部署
 
 薪資頁由 GitHub Pages 發布。請假服務另走 [請假部署手冊](leave-backend/DEPLOY.md)，只允許用受檢查的腳本部署到 `bhcs-leave`。不要將此 repo 的 Firebase 設定用於教室日誌或薪資專案。
+
+請假 Firebase 僅使用 [受檢查的部署腳本](leave-backend/DEPLOY.md) 發布到 `bhcs-leave`。請假 Firestore 規則末尾的 `match /{document=**}` 全部拒絕；若把此規則發布到別的專案，會取代該專案既有的規則，使原有的 Firestore 讀寫功能無法使用。

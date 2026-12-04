@@ -3,7 +3,7 @@ const {test}=require('node:test'), assert=require('node:assert/strict'), fs=requ
 const path=require('node:path'), os=require('node:os'), {spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..'), script='leave-backend/deploy.sh';
 const allowed={projects:{default:'bhcs-leave'}};
-const bundles={web:'firestore:rules,firestore:indexes,hosting',functions:'functions:journal-auth'};
+const bundles={rules:'firestore:rules,firestore:indexes',web:'firestore:rules,firestore:indexes,hosting',functions:'functions:journal-auth'};
 
 test('only the guarded script can declare Firebase deployment commands in the repository',()=>{
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'.firebaserc'),'utf8')),allowed);

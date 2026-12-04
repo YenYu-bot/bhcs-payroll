@@ -11,6 +11,8 @@
 從 repo 根目錄執行：
 
 ```sh
+# 只更新 Firestore 規則、索引（不部署 Hosting 或 Functions）
+bash leave-backend/deploy.sh rules bhcs-leave
 # Firestore 規則、索引及員工 Hosting（不部署 Functions）
 bash leave-backend/deploy.sh web bhcs-leave
 # 僅部署請假 Functions（journal-auth codebase）
