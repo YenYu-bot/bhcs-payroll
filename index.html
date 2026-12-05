@@ -1288,7 +1288,7 @@ function dl(blob,name){const u=URL.createObjectURL(blob);const a=document.create
 
 /* ===== 計薪月份 ===== */
 (function initMonth(){const s=$('pMonth');for(let m=1;m<=12;m++){const o=document.createElement('option');o.value=m;o.textContent=m;s.appendChild(o);}
-  const [y,m]=defaultYM().split('-').map(Number);$('pYear').value=y;s.value=m;setPayDateDefault();})();
+  const [y,m]=payrollTaipeiToday().slice(0,7).split('-').map(Number);$('pYear').value=y;s.value=m;setPayDateDefault();})();
 function payrollISODate(s){if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)||s.slice(0,4)<'1900')return '';const t=pd(s);return t!=null&&fd(t)===s?s:'';}
 function payrollPlannedDate(ym){const {y,m}=ymRange(ym);const saved=state.settings?.payrollPlannedByMonth;return saved&&Object.prototype.hasOwnProperty.call(saved,ym)?payrollISODate(saved[ym]):fd(Date.UTC(y,m,10));}
 function setPayDateDefault(){$('payDate').value=payrollPlannedDate(curYM());}
@@ -4193,7 +4193,7 @@ async function toggleLeavePortal(){
     if(!document.getElementById('leavePortalCss')){
       const css=document.createElement('link');css.id='leavePortalCss';css.rel='stylesheet';css.href='./leave-public/portal.css';document.head.append(css);
     }
-    const mod=await import('./leave-public/portal.mjs?v=rest-leave-retry-1');
+    const mod=await import('./leave-public/portal.mjs?v=taipei-month-1');
     if(rev!==leavePortalRevision)return;
     const host=document.createElement('div');box.replaceChildren(host);
     const stop=await mod.mountLeave(host,'manager',(request,id,confirmation)=>rev===leavePortalRevision?leavePortalApply(request,id,confirmation):{ok:false,error:'主管畫面已關閉，請重新核對。'},{

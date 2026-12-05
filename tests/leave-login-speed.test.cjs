@@ -19,7 +19,7 @@ class El {
 }
 async function main(){
  let timer,authObserver,remoteDenied=false;
- const exchanges=[],refreshes=[];
+ const exchanges=[],refreshes=[],queries=[];
  const root=new El(), app={name:'leave'}, journal={name:'journal'};
  const leaveAuth={currentUser:null}, journalAuth={currentUser:null};
  const person={active:true,role:'staff',employeeId:'QA-01',label:'合成員工',formalPayroll:true};
@@ -47,7 +47,7 @@ async function main(){
  'firebase-firestore.js':{
   getFirestore:a=>a,collection:(_a,route)=>route,doc:(_a,route)=>route,serverTimestamp(){},
   async getDocFromServer(path){return {exists:()=>true,data:()=>path==='logins'?{authEmail:'synthetic@bhcs.local'}:person};},
-  query(){},where(){},orderBy(){},limit(){},async getDocsFromServer(){return {docs:[],empty:true,size:0};}
+  query(_requests,...query){return query;},where(...parts){return parts;},orderBy(){},limit(){},async getDocsFromServer(query){queries.push(query);return {docs:[],empty:true,size:0};}
  }
  };
  const mod=name=>{
@@ -68,6 +68,19 @@ async function main(){
  const old=!!process.env.LEAVE_TEST_PORTAL;
  assert.deepEqual(refreshes,[old],old?'baseline makes one extra forced refresh':'fresh initial login does not force refresh');
  assert.equal(exchanges[0],old?'Bearer refreshed-source-token':'Bearer fresh-source-token');
+ if(!old){
+  const findMonth=e=>e.type==='month'?e:e.children.map(findMonth).find(Boolean);
+  const month=findMonth(root),taipei=portal.namespace.leaveTaipeiMonth();
+  assert.equal(portal.namespace.leaveTaipeiMonth(new Date('2026-12-31T15:59:59Z')),'2026-12');
+  assert.equal(portal.namespace.leaveTaipeiMonth(new Date('2026-12-31T16:00:00Z')),'2027-01');
+  assert.equal(month.value,taipei);
+  assert.deepEqual(queries[0].slice(0,4),[['owner','==','fake-user'],['scope','==','production'],['date','>=',taipei+'-01'],['date','<=',taipei+'-31']]);
+  month.value='2026-11';month.onchange();
+  for(let i=0;queries.length<2&&i<100;i++)await delay(10);
+  assert.deepEqual(queries[1].slice(2,4),[['date','>=','2026-11-01'],['date','<=','2026-11-31']]);
+  assert.equal(month.value,'2026-11');
+  month.value='';month.onchange();assert.equal(month.value,'2026-11');assert.equal(queries.length,2);
+ }
  remoteDenied=true;
  await timer();
  assert.deepEqual(refreshes,[old,true],'session extension still forces refresh');

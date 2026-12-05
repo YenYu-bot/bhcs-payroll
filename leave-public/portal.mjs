@@ -7,6 +7,7 @@ const rejectionReasons=Object.freeze({"wrongDateOrHours":"日期或時段有誤�
 const rejectionLabel=code=>Object.hasOwn(rejectionReasons,code)?rejectionReasons[code]:'';
 const limit=650000;
 const value=(x)=>String(x??'');
+const validMonth=ym=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym);
 const make=(tag,content)=>{const e=document.createElement(tag);if(content!=null)e.textContent=content;return e;};
 const button=(title,action,alt=false)=>{const b=make('button',title);b.type='button';if(alt)b.className='alt';b.addEventListener('click',action);return b;};
 function field(form,title,input){const l=make('label',title);l.append(input);form.append(l);return input;}
@@ -37,6 +38,10 @@ async function jpeg(file){
     }
     throw Error('照片過大，請裁切到證明範圍後再試。');
   }finally{im.close();}
+}
+export function leaveTaipeiMonth(date=new Date()){
+  const parts=new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',timeZone:'Asia/Taipei'}).formatToParts(date);
+  return parts.find(p=>p.type==='year').value+'-'+parts.find(p=>p.type==='month').value;
 }
 export async function readLeaveCloseCounts(fs,requests,ym){
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym))throw Error('薪資月份格式不正確。');
@@ -85,10 +90,10 @@ export async function mountLeave(root,mode,integrate,settlement){
   const action=async(fn)=>{
     if(busy||closed)return;
     const token=epoch;busy=true;say('處理中…');
-    for(const b of root.querySelectorAll('button'))b.disabled=true;
+    for(const b of root.querySelectorAll('button, [data-leave-month]'))b.disabled=true;
     try{const msg=await fn(token);if(alive(token))say(msg||'已完成。');}
     catch(e){if(alive(token))say(uiError(e));}
-    finally{busy=false;if(!closed)for(const b of root.querySelectorAll('button'))b.disabled=false;}
+    finally{busy=false;if(!closed)for(const b of root.querySelectorAll('button, [data-leave-month]'))b.disabled=false;}
   };
   const requests=fs.collection(db,'leaveRequests');
   const person=(id)=>fs.doc(db,'leaveMembers',id);
@@ -360,10 +365,11 @@ export async function mountLeave(root,mode,integrate,settlement){
       docIds=[];submittedJson='';
       f.reset();mode.onchange();attach.open=false;dateChanged();summary.textContent='先選開始日期。';
       if(alive(token)){try{await refreshList(token);}catch{return '已送出 '+chosen.length+' 天的假單。清單暫未更新，請重新整理，不必重送。';}}
-      return '已送出 '+chosen.length+' 天的假單，等待主管核對。';
+      const otherMonths=[...new Set(chosen.map(date=>date.slice(0,7)))].filter(ym=>ym!==listMonth?.value);
+      return '已送出 '+chosen.length+' 天的假單，等待主管核對。'+(otherMonths.length?' 要查看 '+otherMonths.join('、')+' 的假單，請手動切換「請假月份」。':'');
     });});
   }
-  let refreshList=async()=>{};
+  let refreshList=async()=>{},listMonth=null;
   const unsubscribe=au.onAuthStateChanged(auth,async user=>{
     const token=++epoch;rev++;
     if(closed)return;settlement?.invalidate();
@@ -387,18 +393,34 @@ export async function mountLeave(root,mode,integrate,settlement){
       const groups=mode==='manager'?{
         open:make('div'),closed:make('div')
       }:null;
-      const month=mode==='manager'?make('input'):null;
-      if(month){month.type='month';month.value=settlement?.month()||new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',timeZone:'Asia/Taipei'}).format(new Date());field(controls,'請假月份',month);}
+      const month=make('input');
+      listMonth=month;
+      month.type='month';month.setAttribute('data-leave-month','');month.min='2000-01';month.max='2099-12';
+      const payrollMonth=settlement?.month();
+      month.value=validMonth(payrollMonth)?payrollMonth:leaveTaipeiMonth();
+      let selectedMonth=month.value;
+      const listControls=mode==='staff'?make('div'):controls;
+      if(mode==='staff'){listControls.className='lv-actions';results.id='';listControls.id='leave-records';}
+      field(listControls,'請假月份',month);
+      const hint=make('p',mode==='staff'?'查看其他月份（含預先申請的假單），請切換月份。':'只顯示所選月份。要處理上個月的假單，請先切到對應的計薪月份。');
       let cursor=null;
       refreshList=async function(t,more=false){
         const current=++rev;
         const parts=mode==='staff'?[fs.where('owner','==',user.uid)]:[fs.where('scope','==','production')];
         if(mode==='staff'&&member.formalPayroll===true)parts.push(fs.where('scope','==','production'));
-        if(month&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(month.value))parts.push(fs.where('date','>=',month.value+'-01'),fs.where('date','<=',month.value+'-31'));
+        const ym=month.value;
+        if(!validMonth(ym))throw Error('請選擇有效的請假月份。');
+        if(!more){objectsClear();cursor=null;results.replaceChildren(make('p','正在讀取 '+ym+' 的假單…'));}
+        parts.push(fs.where('date','>=',ym+'-01'),fs.where('date','<=',ym+'-31'));
         parts.push(fs.orderBy('date','desc'));
         if(more&&cursor)parts.push(fs.startAfter(cursor));
         parts.push(fs.limit(50));
-        const response=await fs.getDocsFromServer(fs.query(requests,...parts));
+        let response;
+        try{response=await fs.getDocsFromServer(fs.query(requests,...parts));}
+        catch(e){
+          if(alive(t)&&current===rev&&!more)results.replaceChildren(make('p','暫時無法讀取 '+ym+' 的假單，請按「重新整理假單」再試。'));
+          throw e;
+        }
         if(!alive(t)||current!==rev)return;
         if(!more){
           objectsClear();results.replaceChildren();
@@ -409,7 +431,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         }
         results.querySelector('.lv-more')?.remove();
         cursor=response.docs.at(-1)||null;
-        if(response.empty&&!more&&!groups)results.append(make('p','你還沒有送出假單。'));
+        if(response.empty&&!more&&!groups)results.append(make('p','這個月沒有申請紀錄。'));
         for(const row of response.docs){
           const status=row.data().status;
           const target=!groups?results:['pending','needsProof','approved'].includes(status)?groups.open:groups.closed;
@@ -421,10 +443,15 @@ export async function mountLeave(root,mode,integrate,settlement){
         }
         if(response.size===50){const moreBtn=button('顯示更多',()=>action(t=>refreshList(t,true)),true);moreBtn.classList.add('lv-more');results.append(moreBtn);}
       };
-      if(month)month.onchange=()=>{settlement?.invalidate();action(t=>refreshList(t));};
+      month.onchange=()=>{
+        if(busy||!validMonth(month.value)){month.value=selectedMonth;return;}
+        selectedMonth=month.value;
+        settlement?.invalidate();action(t=>refreshList(t));
+      };
       if(month&&settlement)controls.append(button('核對本月薪資',()=>action(async t=>{
         const ym=settlement.month();
-        month.value=ym;
+        if(!validMonth(ym))throw Error('請先選擇有效的計薪月份。');
+        month.value=selectedMonth=ym;
         return settlement.check(ym,async()=>{
           const counts=await readLeaveCloseCounts(fs,requests,ym);
           if(!alive(t))throw Error('主管登入已變更，請重新核對。');
@@ -432,10 +459,16 @@ export async function mountLeave(root,mode,integrate,settlement){
           return counts;
         });
       }),true));
-      controls.append(button('重新整理假單',()=>action(async t=>{settlement?.invalidate();await refreshList(t);return '已重新整理。';}),true),button('登出',()=>signOutAll(),true));
+      listControls.append(button('重新整理假單',()=>action(async t=>{settlement?.invalidate();await refreshList(t);return '已重新整理。';}),true));
+      controls.append(button('登出',()=>signOutAll(),true));
       if(mode==='staff')submitForm(user);
       list(mode==='staff'?'我的申請進度':'正式員工假單',results);
-      await refreshList(token);if(alive(token))say('');
+      if(mode==='staff')root.insertBefore(listControls,results);
+      root.insertBefore(hint,results);
+      month.disabled=true;
+      try{await refreshList(token);if(alive(token))say('');}
+      catch(e){if(alive(token))say(uiError(e));}
+      finally{month.disabled=false;}
     }catch(e){if(alive(token)){base();say(uiError(e));root.append(button('登出',()=>signOutAll(),true));}}
   });
   return ()=>{closed=true;epoch++;unsubscribe();objectsClear();root.replaceChildren();signOutAll().catch(()=>{});};
