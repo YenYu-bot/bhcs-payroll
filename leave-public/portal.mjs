@@ -2,7 +2,7 @@ import {submitFormalLeave} from './formal-submit.mjs';
 import {datesBetween,elapsedMinutes,occupiedMessage} from './request-dates.mjs';
 const sdk='https://www.gstatic.com/firebasejs/10.12.2/';
 const types={annual:'特休',personal:'一般事假',sick:'普通傷病假',family:'家庭照顧假',carePersonal:'照顧家人事假',paidLeave:'婚／喪／公假',menstrual:'生理假',protectedSick:'其他不扣全勤病假（由主管核對）'};
-const labels={pending:'待審核',needsProof:'待補證明',approved:'已核准，待登記考勤',applied:'已核准，已帶入考勤',manual:'已核准，主管已人工處理',rejected:'未核准',withdrawn:'已撤回'};
+const labels={pending:'待審核',needsProof:'待補證明',approved:'已核准，待核對考勤',applied:'已核准，已帶入考勤',manual:'已核准，主管已人工處理',rejected:'未核准',withdrawn:'已撤回'};
 const rejectionReasons=Object.freeze({"wrongDateOrHours":"日期或時段有誤，請修正後重新申請。","wrongLeaveType":"假別有誤，請改用正確假別重新申請。","duplicateRequest":"這張假單與既有申請重複，請查看原假單。","discussWithManager":"這張假單需要另行確認，請聯絡主管。"});
 const rejectionLabel=code=>Object.hasOwn(rejectionReasons,code)?rejectionReasons[code]:'';
 const limit=650000;
@@ -60,6 +60,41 @@ export async function readLeaveCloseCounts(fs,requests,ym){
   }
   throw Error('正式假單數超過本次核對上限，尚未查完，不可月結。');
 }
+export async function readApprovedAttendancePlan(fs,requests,ym,inspect){
+  if(!validMonth(ym))throw Error('請先選擇有效的計薪月份。');
+  const criteria=[fs.where('scope','==','production'),fs.where('date','>=',ym+'-01'),fs.where('date','<=',ym+'-31'),fs.orderBy('date','desc')];
+  const rows=[];
+  let cursor=null;
+  for(let page=0;page<100;page++){
+    const {docs}=await fs.getDocsFromServer(fs.query(requests,...criteria,...(cursor?[fs.startAfter(cursor)]:[]),fs.limit(50)));
+    rows.push(...docs.map(row=>({...row.data(),id:row.id})).filter(d=>d.scope==='production'&&typeof d.date==='string'&&d.date.slice(0,7)===ym));
+    if(docs.length<50)return planApprovedAttendance(rows,inspect);
+    cursor=docs.at(-1);
+  }
+  throw Error('正式假單太多，未能核對完畢。這次不會帶入任何假單。');
+}
+export function planApprovedAttendance(rows,inspect){
+  const open=rows.filter(d=>!['rejected','withdrawn'].includes(d.status));
+  const count=new Map(), keys=new Map();
+  for(const d of open){
+    const checked=inspect(d.status==='approved'?d:{...d,status:'approved'},d.id);
+    const name=typeof d.employeeLabel==='string'?d.employeeLabel.trim().normalize('NFC'):'';
+    const matches=[d.owner&&JSON.stringify(['owner',d.owner,d.date]),name&&JSON.stringify(['name',name,d.date]),checked?.key].filter(Boolean);
+    keys.set(d,{matches,checked});
+    for(const k of new Set(matches))count.set(k,(count.get(k)||0)+1);
+  }
+  const ready=[],exceptions=[];
+  for(const d of open){
+    if(d.status!=='approved')continue;
+    const {matches,checked}=keys.get(d);
+    const reason=matches.some(k=>count.get(k)>1)?'同一員工同日有多筆假單，請先核對。':checked?.error||(!checked?.basis?'缺少可核對的考勤。':'');
+    const row={id:d.id,label:d.employeeLabel,date:d.date,type:d.type,basis:checked?.basis,reason};
+    (reason?exceptions:ready).push(row);
+  }
+  const stamp=JSON.stringify(ready.map(x=>[x.id,x.basis]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return {ready,exceptions,stamp};
+}
+const sameAttendanceRequest=(a,b)=>['scope','status','owner','employeeId','employeeLabel','payrollMatch','date','type','minutes','start','end'].every(k=>a[k]===b[k]);
 export async function mountLeave(root,mode,integrate,settlement){
   const cfg=await import('./config.mjs');
   const { staffOrigin, managerOrigin, config }=cfg;
@@ -169,25 +204,42 @@ export async function mountLeave(root,mode,integrate,settlement){
     const hide=button('關閉照片',()=>{URL.revokeObjectURL(url);urls.delete(url);box.replaceChildren();},true);
     box.replaceChildren(photo,hide);
   }
-  async function syncPayroll(id,user,token){
+  async function syncPayroll(id,user,token,batchBasis){
     if(!integrate||!alive(token))throw Error('請從薪資後台的主管入口操作。');
     settlement?.invalidate();
     const d=await get(ref(id));if(!d.exists()||d.data().scope!=='production'||d.data().status!=='approved')throw Error('假單已變更，請刷新清單。');
     if(!alive(token))return;
     const request=d.data();
+    let appliedRequest=request;
+    if(batchBasis!==undefined){
+      const pre=settlement.inspect(request,id);
+      if(pre.error||pre.basis!==batchBasis)throw Error(pre.error||'假單或打卡已有變動，請重新核對。');
+    }
     let result=await integrate(request,id);
     if(result.confirmation){
+      if(batchBasis!==undefined)throw Error('首次姓名配對需逐筆確認。');
       if(!alive(token))return;
       const {name,role,token:match}=result.confirmation;
       if(!confirm('首次核對請假帳號\n教室日誌姓名：'+request.employeeLabel+'\n薪資員工：'+name+(role?'（'+role+'）':'')+'\n\n確認是同一人，才會綁定並帶入本張假單。'))return '假單已核准，尚未綁定或帶入考勤。';
       const latest=await get(ref(id));
       if(!alive(token))return;
       if(!latest.exists()||latest.data().scope!=='production'||latest.data().status!=='approved')throw Error('假單已變更，請刷新清單。');
-      result=await integrate(latest.data(),id,match);
+      appliedRequest=latest.data();
+      result=await integrate(appliedRequest,id,match);
     }
     if(!result.ok)throw Error('假單已核准，尚未帶入考勤：'+result.error);
-    await fs.updateDoc(ref(id),{status:'applied',settledBy:user.uid,settledAt:sent()});
-    return '已核准並帶入考勤。';
+    if(!alive(token))return;
+    // Local payroll is already durable; a remote failure leaves the receipt available for a safe retry.
+    try{
+      await fs.runTransaction(db,async tx=>{
+        const latest=await tx.get(ref(id));
+        if(!latest.exists()||!sameAttendanceRequest(latest.data(),appliedRequest))throw Error('假單已更新。');
+        tx.update(ref(id),{status:'applied',settledBy:user.uid,settledAt:sent()});
+      });
+    }catch(e){
+      throw Error('薪資考勤已登記，但假單未能標為已帶入。請重新核對再試，不會重複扣假。'+(e?.message?'（'+e.message+'）':''));
+    }
+    return '已帶入考勤。';
   }
   function card(row,user,refresh){
     const {id}=row,d=row.data(),box=make('article');box.className='lv-record';
@@ -218,12 +270,11 @@ export async function mountLeave(root,mode,integrate,settlement){
         settlement?.invalidate();
         const p={status,proofRequired:status==='needsProof'||d.proofRequired,reviewAt:sent(),reviewBy:user.uid,...(status==='rejected'?{rejectReason:reason}:{})};
         await fs.updateDoc(ref(id),p);
-        let msg=status==='needsProof'?'已標記待補證明。':'已標記未核准。';
-        try{if(status==='approved'&&alive(token))msg=await syncPayroll(id,user,token);}
-        finally{if(alive(token))await refresh(token);}
-        return msg;
+        const outcome=status==='approved'?'假單已核准，尚未寫入考勤。等匯入打卡後再核對。':status==='needsProof'?'已標記待補證明。':'已標記未核准。';
+        if(alive(token)){try{await refresh(token);}catch{return outcome+' 清單暫未更新，請重新整理。';}}
+        return outcome;
       };
-      bar.append(button(d.payrollMatch==='journalName'?'核准並核對考勤':'核准並帶入考勤',()=>action(token=>review('approved',token))));
+      bar.append(button('核准（不帶入考勤）',()=>action(token=>review('approved',token))));
       if(proofOnline)bar.append(button('要求補證明',()=>{if(confirm('要請員工附上相關證明嗎？假單會保留為待補證明，不會結案。'))return action(token=>review('needsProof',token));},true));
       else box.append(make('p','證明請在櫃台核對，不收線上照片。若只是缺證明，請先保留待審，不必不核准。'));
       const rejectBox=make('details');
@@ -244,7 +295,7 @@ export async function mountLeave(root,mode,integrate,settlement){
       if(d.proofRequired)box.append(make('p','此單已要求證明，須先上傳。'));
     }
     if(mode==='manager'&&d.status==='approved'&&integrate){
-      bar.append(button('重試帶入考勤',()=>action(async token=>{try{return await syncPayroll(id,user,token);}finally{if(alive(token))await refresh(token);}})),
+      bar.append(button('逐筆帶入考勤',()=>action(async token=>{try{return await syncPayroll(id,user,token);}finally{if(alive(token))await refresh(token);}})),
         button('已人工處理',()=>{if(confirm('請先確認這筆假單已在考勤完成核對或有更正紀錄。確定標成已人工處理？'))action(async token=>{
           settlement?.invalidate();
           await fs.updateDoc(ref(id),{status:'manual',settledBy:user.uid,settledAt:sent()});if(alive(token))await refresh(token);return '已標記人工處理；本操作不另寫入薪資。';
@@ -403,6 +454,51 @@ export async function mountLeave(root,mode,integrate,settlement){
       if(mode==='staff'){listControls.className='lv-actions';results.id='';listControls.id='leave-records';}
       field(listControls,'請假月份',month);
       const hint=make('p',mode==='staff'?'查看其他月份（含預先申請的假單），請切換月份。':'只顯示所選月份。要處理上個月的假單，請先切到對應的計薪月份。');
+      const scanBox=mode==='manager'&&settlement?.inspect?make('section'):null;
+      let scanRev=0;
+      async function scanAttendance(t,notice=''){
+        if(!scanBox||!alive(t))return;
+        const ym=settlement.month(), run=++scanRev;
+        scanBox.replaceChildren(make('h4','核對已核准的假單｜'+ym),make('p','正在比對已核准的假單與已匯入的考勤…'));
+        try{
+          const plan=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect);
+          if(!alive(t)||run!==scanRev||settlement.month()!==ym)return;
+          const header=make('p',plan.ready.length+' 筆可帶入、'+plan.exceptions.length+' 筆要人工核對。');
+          header.setAttribute('role','status');
+          scanBox.replaceChildren(make('h4','核對已核准的假單｜'+ym),header);
+          if(notice)scanBox.append(make('p',notice));
+          const details=(title,rows,reason)=>{
+            if(!rows.length)return;
+            const panel=make('details'),ul=make('ul');panel.append(make('summary',title),ul);
+            if(reason)panel.open=true;
+            for(const x of rows)ul.append(make('li',value(x.label)+' ｜ '+x.date+' ｜ '+(types[x.type]||'假單')+(reason?'：'+x.reason:'')));
+            scanBox.append(panel);
+          };
+          details('查看可帶入的假單',plan.ready,false);
+          details('需要人工核對',plan.exceptions,true);
+          if(plan.ready.length)scanBox.append(button('帶入 '+plan.ready.length+' 筆已核對假單',()=>action(async token=>{
+            settlement.invalidate();
+            if(settlement.month()!==ym)return '計薪月份已切換，請重新比對。';
+            const fresh=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect);
+            if(!alive(token)||settlement.month()!==ym)return;
+            if(fresh.stamp!==plan.stamp){await scanAttendance(token);return '假單或考勤已有異動，請看新的核對結果，這次尚未帶入。';}
+            let done=0;const failed=[];
+            for(const x of fresh.ready){
+              if(!alive(token)||settlement.month()!==ym)break;
+              try{await syncPayroll(x.id,user,token,x.basis);if(alive(token))done++;}
+              catch(e){failed.push(value(x.label)+' '+x.date+'：'+uiError(e));}
+            }
+            if(!alive(token)||settlement.month()!==ym)return;
+            const msg='已帶入 '+done+' 筆。'+(failed.length?failed.length+' 筆未完成；重試不會重複登記。'+failed.join('；'):'其餘假單請照原流程核對。');
+            await refreshList(token);
+            await scanAttendance(token,msg);
+            return msg;
+          })));
+        }catch(e){
+          if(alive(t)&&run===scanRev)scanBox.replaceChildren(make('h4','核對已核准的假單｜'+ym),make('p','無法完成核對，核對畫面不會自行寫入。請重新核對。'));
+        }
+        if(alive(t)&&run===scanRev)scanBox.append(button('重新核對考勤',()=>action(token=>scanAttendance(token)),true));
+      }
       let cursor=null;
       refreshList=async function(t,more=false){
         const current=++rev;
@@ -436,7 +532,7 @@ export async function mountLeave(root,mode,integrate,settlement){
           const status=row.data().status;
           const target=!groups?results:['pending','needsProof','approved'].includes(status)?groups.open:groups.closed;
           target.querySelector('.lv-empty')?.remove();
-          target.append(card(row,user,refreshList));
+          target.append(card(row,user,async t=>{await refreshList(t);await scanAttendance(t);}));
         }
         if(groups)for(const group of [groups.open,groups.closed])if(!group.children.length){
           const empty=make('p',response.size===50?'已載入的正式假單中沒有此類紀錄。':'目前沒有此類假單。');empty.className='lv-empty';group.append(empty);
@@ -465,6 +561,11 @@ export async function mountLeave(root,mode,integrate,settlement){
       list(mode==='staff'?'我的申請進度':'正式員工假單',results);
       if(mode==='staff')root.insertBefore(listControls,results);
       root.insertBefore(hint,results);
+      if(scanBox){
+        scanBox.className='lv-section';root.insertBefore(scanBox,results);
+        settlement.onRecheck?.(()=>{if(alive(token))void action(t=>scanAttendance(t));});
+        void scanAttendance(token);
+      }
       month.disabled=true;
       try{await refreshList(token);if(alive(token))say('');}
       catch(e){if(alive(token))say(uiError(e));}
