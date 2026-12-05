@@ -19,6 +19,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         ):
             page = browser.new_page(viewport={'width': width, 'height': 850}, timezone_id='America/Los_Angeles')
             page.clock.set_fixed_time(date)
+            page.on('dialog', lambda dialog: dialog.accept())
             page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(url) else route.abort())
             page.goto(url)
             page.evaluate('async()=>await storageReady')
