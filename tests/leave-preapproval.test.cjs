@@ -1,0 +1,66 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),a=require('node:assert/strict');
+const src=fs.readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0];
+const nodes=new Map(), n=()=>({value:'',children:[],appendChild(x){this.children.push(x)},addEventListener(){},style:{}});
+const node=id=>nodes.get(id)??(nodes.set(id,n()),nodes.get(id));
+const c=vm.createContext({document:{getElementById:node,createElement:n,addEventListener(){}},window:{addEventListener(){}},console,Intl,setTimeout,clearTimeout});
+const r=q=>vm.runInContext(q,c);
+r(src.slice(0,src.indexOf('function bootUI()')));
+node('pYear').value='2026';node('pMonth').value='12';
+r(`
+ localDB.ready=true;sec.key={};sec.locked=false;
+ const e={id:'e',name:'合成甲',payType:'monthly',salary:36000,sched:defaultSched(),hire:'2024-01-01'};
+ e.sched.d4={type:'work',start:'15:00',end:'22:00',breakM:30};state.employees=[e];
+ const id='a'.repeat(20),id2='b'.repeat(20),owner='leave_'+'s'.repeat(24),date='2026-12-10';
+ const d={owner,employeeLabel:e.name,payrollMatch:'journalName',employeeId:owner,date,type:'personal',minutes:0,start:'',end:'',status:'approved',scope:'production'};
+ const plain={date,kind:'work',status:'pending',in:'',out:'',punches:0,wh:0,hours:null};
+ function row(patch={},punch=true){
+  const src={...plain,...patch};
+  const plan=planAttendanceImport(e,null,{days:[src],lateEvents:[],otEvents:[]},[date],punch);
+  const m=mrec(e.id);Object.assign(m,plan.patch);return m.days[0];
+ }
+ let writes=0;
+ dataOp=fn=>Promise.resolve().then(()=>fn(dataEpoch));
+ replaceLocalState=async next=>{state=JSON.parse(JSON.stringify(next));writes++};
+ schedulePush=savedOK=renderActive=()=>{};
+`);
+(async()=>{
+ const {planApprovedAttendance,readApprovedAttendancePlan}=await import('../leave-public/portal.mjs');
+ const input=r('({...d,id})');
+ const inspect=(d,id)=>r('leavePortalReconcile('+JSON.stringify(d)+','+JSON.stringify(id)+')');
+ const get=()=>inspect(input,input.id);
+ a.match(get().error,/匯入檔沒有/);
+ a.equal((await r('leavePortalApply(d,id,undefined,true)')).ok,false);
+ r('row({status:"missing",punches:1,in:"15:00"})');a.match(get().error,/同日已有/);
+ r('row({status:"work",punches:2,in:"15:00",out:"22:00",wh:390})');a.match(get().error,/同日已有/);
+ r('row()');a.equal(get().matchRequired,true);
+ a.equal(planApprovedAttendance([input],inspect).exceptions.length,1,'cannot batch-bind unseen account');
+ r('state.settings.leaveJournalLinks={[owner]:{employeeId:e.id}}');
+ a.ok(get().basis);
+ r('row({},false)');a.ok(get().basis,'simple explicit pending row can match');
+ a.match(inspect({...input,minutes:60},input.id).error,/部分時段/);
+ r('e.payType="hourly"');a.match(get().error,/計時/);r('e.payType="monthly"');
+ r('mrec(e.id).confirmed=true');a.match(get().error,/薪資已確認/);r('mrec(e.id).confirmed=false');
+ r('row({status:"work"}).status="pending"');a.match(get().error,/已更正/);
+ r('row()');
+ const bad2={...input,id:'z'.repeat(20),status:'pending'};
+ a.equal(planApprovedAttendance([input,bad2],inspect).ready.length,0);
+ a.equal(planApprovedAttendance([input,{...bad2,status:'withdrawn'}],inspect).ready.length,1);
+ const unrelated={...bad2,employeeId:'other',owner:'other',employeeLabel:'合成乙'};
+ a.equal(planApprovedAttendance([input,unrelated],inspect).ready.length,1);
+ const mock={query:(_,...x)=>x,where:(...x)=>x,orderBy:(...x)=>x,limit:x=>x,startAfter:x=>x,
+  getDocsFromServer:async()=>({docs:[{id:input.id,data:()=>({...input,id:'not-the-doc-id'})},{id:'test',data:()=>({...unrelated,scope:'pilot'})},{id:'prev',data:()=>({...unrelated,date:'2026-11-10'})}]})};
+ const paged=await readApprovedAttendancePlan(mock,'requests','2026-12',inspect);
+ a.equal(paged.ready[0].id,input.id);
+ await a.rejects(readApprovedAttendancePlan({...mock,getDocsFromServer:async()=>{throw Error('synthetic outage')}},'requests','2026-12',inspect),/outage/);
+ a.equal(r('writes'),0,'preview cannot write any payroll');
+ a.equal((await r('leavePortalApply(d,id,undefined,true)')).ok,true);
+ a.equal(r('writes'),1);
+ a.equal(r('mrec(e.id).days[0].hours'),r('scheduledPaidHours(e,wkOf(date),date)'));
+ a.equal(r('mrec(e.id).days[0].leavePortalId'),input.id);
+ a.equal((await r('leavePortalApply(d,id,undefined,true)')).already,true);
+ a.equal(r('writes'),1);
+ a.equal((await r('leavePortalApply(d,id2,undefined,true)')).ok,false);
+ a.equal(r('writes'),1);
+ console.log('PASS: only saved no-punch days, exact account binding, duplicate/pending conflicts, protected cases, date/scope query, no preview writes and idempotent register.');
+})().catch(e=>{console.error(e);process.exitCode=1});
