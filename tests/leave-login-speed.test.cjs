@@ -14,12 +14,19 @@ class El {
  replaceChildren(...items){this.children=items;}
  setAttribute(){}
  addEventListener(name,listener){this.listeners[name]=listener;}
+ removeAttribute(){}
+ reset(){}
  querySelector(){return null;}
  querySelectorAll(){return [];}
 }
 async function main(){
  let timer,authObserver,remoteDenied=false;
- const exchanges=[],refreshes=[],queries=[];
+ const exchanges=[],refreshes=[],queries=[],waiting=[],writes=[];
+ const old=!!process.env.LEAVE_TEST_PORTAL;
+ const all=(e)=>[e,...e.children.flatMap(all)];
+ const readable=()=>all(root).map(e=>e.textContent).filter(Boolean);
+ const next=()=>waiting.shift();
+ const until=async pred=>{for(let i=0;!pred()&&i<100;i++)await delay(10);assert.ok(pred());};
  const root=new El(), app={name:'leave'}, journal={name:'journal'};
  const leaveAuth={currentUser:null}, journalAuth={currentUser:null};
  const person={active:true,role:'staff',employeeId:'QA-01',label:'合成員工',formalPayroll:true};
@@ -31,7 +38,7 @@ async function main(){
  });
  const stash={
  './config.mjs':{staffOrigin:'https://bhcs-leave.web.app',managerOrigin:'https://yenyu-bot.github.io',config:{apiKey:'public-web-key',projectId:'bhcs-leave'},journalConfig:{projectId:'bhcs-system'},journalExchangeUrl:'https://asia-east1-bhcs-leave.cloudfunctions.net/exchangeJournalLogin'},
- './formal-submit.mjs':{submitFormalLeave(){}}, './request-dates.mjs':{datesBetween(){},elapsedMinutes(){},occupiedMessage(){}},
+ './formal-submit.mjs':{async submitFormalLeave(request){writes.push(request);}}, './request-dates.mjs':{datesBetween(start){return start?[start]:[];},elapsedMinutes(){},occupiedMessage(){}},
  'firebase-app.js':{getApps:()=>[],initializeApp:c=>c.projectId==='bhcs-leave'?app:journal},
  'firebase-auth.js':{
   getAuth:a=>a===app?leaveAuth:journalAuth,
@@ -47,7 +54,7 @@ async function main(){
  'firebase-firestore.js':{
   getFirestore:a=>a,collection:(_a,route)=>route,doc:(_a,route)=>route,serverTimestamp(){},
   async getDocFromServer(path){return {exists:()=>true,data:()=>path==='logins'?{authEmail:'synthetic@bhcs.local'}:person};},
-  query(_requests,...query){return query;},where(...parts){return parts;},orderBy(){},limit(){},async getDocsFromServer(query){queries.push(query);return {docs:[],empty:true,size:0};}
+  query(_requests,...query){return query;},where(...parts){return parts;},orderBy(){},limit(){},async getDocsFromServer(query){queries.push(query);return old?{docs:[],empty:true,size:0}:new Promise((resolve,reject)=>waiting.push({resolve,reject}));}
  }
  };
  const mod=name=>{
@@ -65,7 +72,6 @@ async function main(){
  for(let i=0;!timer&&i<100;i++)await delay(10);
  assert.ok(timer,'session established');
  assert.ok(root.children.some(el=>el.id==='leave-apply'), 'authenticated staff sees the leave form');
- const old=!!process.env.LEAVE_TEST_PORTAL;
  assert.deepEqual(refreshes,[old],old?'baseline makes one extra forced refresh':'fresh initial login does not force refresh');
  assert.equal(exchanges[0],old?'Bearer refreshed-source-token':'Bearer fresh-source-token');
  if(!old){
@@ -75,11 +81,33 @@ async function main(){
   assert.equal(portal.namespace.leaveTaipeiMonth(new Date('2026-12-31T16:00:00Z')),'2027-01');
   assert.equal(month.value,taipei);
   assert.deepEqual(queries[0].slice(0,4),[['owner','==','fake-user'],['scope','==','production'],['date','>=',taipei+'-01'],['date','<=',taipei+'-31']]);
+  const initial=next();
+  assert.ok(readable().includes('登入成功，可以填寫假單。'));
+  assert.ok(readable().includes('正在讀取 '+taipei+' 的假單…'));
+  assert.ok(!readable().includes('核對帳號權限…'));
+  const form=all(root).find(el=>el.listeners.submit);
+  const submit=all(form).find(el=>el.textContent==='送出假單');
+  assert.notEqual(submit.disabled,true,'initial history must not disable the form');
+  const from=all(form).find(el=>el.type==='date');
+  from.value=taipei+'-15';
+  form.listeners.submit({preventDefault(){}});
+  await until(()=>waiting.length===1&&readable().some(s=>s.startsWith('已送出 1 天')));
+  assert.equal(writes.length,1,'saving is possible while initial history still hangs');
+  const postSubmit=next();
   month.value='2026-11';month.onchange();
-  for(let i=0;queries.length<2&&i<100;i++)await delay(10);
-  assert.deepEqual(queries[1].slice(2,4),[['date','>=','2026-11-01'],['date','<=','2026-11-31']]);
-  assert.equal(month.value,'2026-11');
-  month.value='';month.onchange();assert.equal(month.value,'2026-11');assert.equal(queries.length,2);
+  await until(()=>waiting.length===1);
+  assert.deepEqual(queries[2].slice(2,4),[['date','>=','2026-11-01'],['date','<=','2026-11-31']]);
+  const november=next();
+  initial.reject(Error('Out-of-order history failure'));
+  postSubmit.resolve({docs:[],empty:true,size:0});
+  await delay(10);
+  assert.ok(readable().includes('正在讀取 2026-11 的假單…'),'old requests cannot replace the current month status');
+  assert.ok(!readable().some(s=>s.includes('暫時無法讀取')));
+  november.reject(Error('History unavailable'));
+  await until(()=>readable().some(s=>s.startsWith('暫時無法讀取 2026-11')));
+  assert.ok(readable().some(s=>s.startsWith('已送出 1 天')),'history errors must not erase confirmed submission');
+  assert.notEqual(submit.disabled,true);
+  month.value='';month.onchange();assert.equal(month.value,'2026-11');assert.equal(queries.length,3);
  }
  remoteDenied=true;
  await timer();
@@ -87,6 +115,14 @@ async function main(){
  assert.equal(exchanges[1],'Bearer refreshed-source-token','renewal passes refreshed identity to server');
  assert.equal(leaveAuth.currentUser,null,'denied renewal closes the leave session');
  assert.equal(journalAuth.currentUser,null,'denied renewal closes the source session');
- console.log('PASS '+(old?'baseline: one forced refresh on first login':'candidate: no extra forced refresh on first login')+'; renewal still forces refresh and signs out when denied.');
+ if(!old){
+  const newLogin=root.children[1];
+  newLogin.children[0].children[0].value='staff-test';
+  newLogin.children[1].children[0].value='synthetic-test';
+  await newLogin.listeners.submit({preventDefault(){}});
+  assert.ok(readable().some(s=>s.includes('帳號未開通請假')),'401 hint survives clearing the partial login');
+ }
+
+ console.log('PASS '+(old?'baseline: one forced refresh on first login':'candidate: no extra forced refresh on first login')+'; renewal still forces refresh and signs out when denied. Candidate also covers pending/failed history, nonblocking submit and out-of-order reads.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
