@@ -74,7 +74,9 @@ service cloud.firestore {
         let d = request.resource.data;
         let keys = d.diff(old).affectedKeys();
         return (old.status in ['pending','needsProof'] && d.status in ['approved','rejected','needsProof']
-          && keys.hasOnly(['status','proofRequired','reviewAt','reviewBy']) && hasReviewFields(d)
+          && keys.hasOnly(['status','proofRequired','reviewAt','reviewBy','rejectReason']) && hasReviewFields(d)
+          && (d.status == 'rejected' ? (!d.keys().hasAny(['rejectReason']) ||
+              d.rejectReason in ['wrongDateOrHours','wrongLeaveType','duplicateRequest','discussWithManager']) : !keys.hasAny(['rejectReason']))
           && ((d.status == 'needsProof' && d.proofRequired == true && proofIntake(old) && !exists(photo(id))) ||
             (d.status == 'rejected' && d.proofRequired == old.proofRequired) ||
             (d.status == 'approved' && d.proofRequired == old.proofRequired && (!old.proofRequired || exists(photo(id))))))

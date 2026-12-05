@@ -3,6 +3,8 @@ import {datesBetween,elapsedMinutes,occupiedMessage} from './request-dates.mjs';
 const sdk='https://www.gstatic.com/firebasejs/10.12.2/';
 const types={annual:'特休',personal:'一般事假',sick:'普通傷病假',family:'家庭照顧假',carePersonal:'照顧家人事假',paidLeave:'婚／喪／公假',menstrual:'生理假',protectedSick:'其他不扣全勤病假（由主管核對）'};
 const labels={pending:'待審核',needsProof:'待補證明',approved:'已核准，待登記考勤',applied:'已核准，已帶入考勤',manual:'已核准，主管已人工處理',rejected:'未核准',withdrawn:'已撤回'};
+const rejectionReasons=Object.freeze({"wrongDateOrHours":"日期或時段有誤，請修正後重新申請。","wrongLeaveType":"假別有誤，請改用正確假別重新申請。","duplicateRequest":"這張假單與既有申請重複，請查看原假單。","discussWithManager":"這張假單需要另行確認，請聯絡主管。"});
+const rejectionLabel=code=>Object.hasOwn(rejectionReasons,code)?rejectionReasons[code]:'';
 const limit=650000;
 const value=(x)=>String(x??'');
 const make=(tag,content)=>{const e=document.createElement(tag);if(content!=null)e.textContent=content;return e;};
@@ -189,8 +191,10 @@ export async function mountLeave(root,mode,integrate,settlement){
     const state=make('span',labels[d.status]||'待核對');state.className='lv-status';
     const detail=make('p');detail.append(value(d.minutes?d.start+'–'+d.end+'（時段 '+d.minutes+' 分鐘，依班表核對）':'整班'), ' ｜ ',state);box.append(detail);
     const bar=make('div');bar.className='lv-actions';const photo=make('div');box.append(bar,photo);
-    bar.append(button('查看證明',()=>action(async token=>{await showProof(id,photo,token);return '證明查閱完成。';}),true));
     const proofOnline=d.scope!=='production'||d.proofOnline===true;
+    if(proofOnline)bar.append(button('查看證明',()=>action(async token=>{await showProof(id,photo,token);return '證明查閱完成。';}),true));
+    if(d.status==='rejected'&&rejectionLabel(d.rejectReason))box.append(make('p','不核准原因：'+rejectionLabel(d.rejectReason)));
+    if(mode==='staff'&&d.status==='needsProof'&&proofOnline)box.append(make('p','請附上相關證明。補上後，主管會再審核這張假單。'));
     if(mode==='staff'&&proofOnline&&['pending','needsProof'].includes(d.status)){
       box.append(make('p','補上證明照片（一張）'));const upload=photoFields(box);
       bar.append(button('補上證明',()=>action(async token=>{
@@ -204,9 +208,10 @@ export async function mountLeave(root,mode,integrate,settlement){
       });},true));
     }
     if(mode==='manager'&&['pending','needsProof'].includes(d.status)){
-      const review=async(status,token)=>{
+      const review=async(status,token,reason='')=>{
+        if(status==='rejected'&&!rejectionLabel(reason))throw Error('請先選擇不核准原因。');
         settlement?.invalidate();
-        const p={status,proofRequired:status==='needsProof'||d.proofRequired,reviewAt:sent(),reviewBy:user.uid};
+        const p={status,proofRequired:status==='needsProof'||d.proofRequired,reviewAt:sent(),reviewBy:user.uid,...(status==='rejected'?{rejectReason:reason}:{})};
         await fs.updateDoc(ref(id),p);
         let msg=status==='needsProof'?'已標記待補證明。':'已標記未核准。';
         try{if(status==='approved'&&alive(token))msg=await syncPayroll(id,user,token);}
@@ -214,9 +219,23 @@ export async function mountLeave(root,mode,integrate,settlement){
         return msg;
       };
       bar.append(button(d.payrollMatch==='journalName'?'核准並核對考勤':'核准並帶入考勤',()=>action(token=>review('approved',token))));
-      if(proofOnline)bar.append(button('要求補證明',()=>action(token=>review('needsProof',token)),true));
-      else box.append(make('p','證明請在櫃台核對，不收線上照片。'));
-      bar.append(button('不核准',()=>{if(confirm('確定不核准這張假單？'))action(token=>review('rejected',token));},true));
+      if(proofOnline)bar.append(button('要求補證明',()=>{if(confirm('要請員工附上相關證明嗎？假單會保留為待補證明，不會結案。'))return action(token=>review('needsProof',token));},true));
+      else box.append(make('p','證明請在櫃台核對，不收線上照片。若只是缺證明，請先保留待審，不必不核准。'));
+      const rejectBox=make('details');
+      rejectBox.append(make('summary','不核准'));
+      rejectBox.append(make('p','選擇的原因會顯示給員工。不核准會結案；若只是缺證明，請先走補件流程。'));
+      const select=make('select');
+      const empty=make('option','請選擇原因');empty.value='';select.append(empty);
+      for(const [code,label] of Object.entries(rejectionReasons)){
+        const opt=make('option',label);opt.value=code;select.append(opt);
+      }
+      field(rejectBox,'不核准原因',select);
+      rejectBox.append(button('確認不核准',()=>{
+        const reason=select.value,label=rejectionLabel(reason);
+        if(!label){say('請先選擇不核准原因。');select.focus();return;}
+        if(confirm('確定不核准這張假單？員工可在請假入口看到原因。\n原因：'+label))return action(token=>review('rejected',token,reason));
+      },true));
+      box.append(rejectBox);
       if(d.proofRequired)box.append(make('p','此單已要求證明，須先上傳。'));
     }
     if(mode==='manager'&&d.status==='approved'&&integrate){
