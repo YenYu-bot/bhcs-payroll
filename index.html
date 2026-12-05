@@ -2053,16 +2053,25 @@ function deferredBasisBlock(e,c){if(!c.deferredDetails?.length||c.locked)return 
 const LEAVE_CONFIRM_WINDOW_MS=10*60*1000, LEAVE_OUTPUT_WINDOW_MS=2*60*1000;
 let leaveCloseCheck=null, leaveCloseGeneration=0;
 function invalidateLeaveCloseCheck(){leaveCloseCheck=null;leaveCloseGeneration++;}
+function leaveAttendanceSeal(ym){
+  return JSON.stringify(Object.entries(state.months[ym]||{}).flatMap(([eid,r])=>{
+    const ids=Object.entries(r?.leavePortalReceipts||{}).sort(([a],[b])=>a.localeCompare(b));
+    const rows=(r?.days||[]).filter(d=>d.leavePortalId).map(d=>[d.leavePortalId,d.date,d.status,d.hours]).sort();
+    return ids.length||rows.length?[[eid,ids,rows]]:[];
+  }).sort());
+}
 function verifiedLeaveClose(ym, counts, startedAt){
   if(!counts||!Object.values(counts).every(n=>Number.isSafeInteger(n)&&n>=0)||
      !['pending','needsProof','approved','unknown'].every(k=>Object.hasOwn(counts,k)))throw Error('請假服務核對結果不完整。');
-  leaveCloseCheck={ym,counts:{...counts},at:startedAt,epoch:dataEpoch};
+  leaveCloseCheck={ym,counts:{...counts},at:startedAt,epoch:dataEpoch,leaveAttendance:leaveAttendanceSeal(ym)};
   return leaveCloseCheck;
 }
 function leaveCloseBlock(ym,forOutput=false){
   const c=leaveCloseCheck, age=c?Date.now()-c.at:Infinity;
   const maxAge=forOutput?LEAVE_OUTPUT_WINDOW_MS:LEAVE_CONFIRM_WINDOW_MS;
   if(!c||c.ym!==ym||c.epoch!==dataEpoch||age<0||age>=maxAge)return '本月正式假單未取得'+(forOutput?' 2 分鐘內的伺服器核對，不能正式輸出':' 10 分鐘內的伺服器核對，不能確認薪資')+'；請到「請假登記 → 主管審核 → 核對本月薪資」。';
+  if(c.leaveAttendance!==leaveAttendanceSeal(ym))return '已帶入的請假考勤有變動；請重新核對本月薪資。';
+  if(c.counts.appliedMismatch)return '有 '+c.counts.appliedMismatch+' 筆假單已標為帶入，但這份薪資帳冊的紀錄缺漏或不符。請到主管審核查看日期並核對帳冊；暫不可確認或正式輸出。';
   const {pending,needsProof,approved,unknown}=c.counts;
   if(pending+needsProof+approved+unknown)return '本月正式假單仍待處理：待審核 '+pending+'、待補證明 '+needsProof+'、已核准待入考勤 '+approved+'、狀態待核 '+unknown+'；暫不可確認或正式輸出。';
   return '';
@@ -2071,8 +2080,8 @@ async function runLeaveCloseCheck(ym, readCounts){
   invalidateLeaveCloseCheck();
   const generation=leaveCloseGeneration, epoch=dataEpoch, startedAt=Date.now();
   if(sec.locked||!localDB.ready||ym!==curYM())throw Error('請先解鎖薪資，並使用薪資系統目前選取的月份。');
-  const counts=await readCounts();
-  if(generation!==leaveCloseGeneration||epoch!==dataEpoch||ym!==curYM()||sec.locked)throw Error('核對期間月份、登入或資料已變更，請重新核對。');
+  const seal=leaveAttendanceSeal(ym),counts=await readCounts();
+  if(generation!==leaveCloseGeneration||epoch!==dataEpoch||ym!==curYM()||sec.locked||seal!==leaveAttendanceSeal(ym))throw Error('核對期間月份、登入或資料已變更，請重新核對。');
   if(Date.now()-startedAt>=LEAVE_OUTPUT_WINDOW_MS)throw Error('請假核對逾時，請重試。');
   verifiedLeaveClose(ym,counts,startedAt);
   return leaveCloseBlock(ym)||'伺服器核對：本月沒有未處理的正式假單。可在 10 分鐘內逐位確認；正式匯出或列印須使用最近 2 分鐘的核對結果。';
@@ -3815,7 +3824,10 @@ function commitAttendanceImport(partial=false){
  toast('出勤已核算');return true;
 }
 
-function clearMonth(){const ym=curYM();if(!confirm('清除 '+ym+' 所有「未確認」員工的出勤（包含請假登記）、加班、特休明細與遲到早退？'))return;
+function clearMonth(){const ym=curYM();
+  const protectedCount=Object.values(state.months[ym]||{}).filter(r=>r&&!r.confirmed&&(Object.keys(r.leavePortalReceipts||{}).length||(r.days||[]).some(d=>d.leavePortalId))).length;
+  if(protectedCount){toast('本月有 '+protectedCount+' 位員工的線上假單已帶入，不能整月清空，以免漏算請假。請在出勤日曆逐日更正打卡。');return false;}
+  if(!confirm('清除 '+ym+' 所有「未確認」員工的出勤（包含請假登記）、加班、特休明細與遲到早退？'))return;
   state.employees.forEach(e=>{const m=mrec(e.id,ym);if(m.confirmed)return;Object.assign(m,{att:blankRec().att,days:[],otEvents:[],annualEvents:[],lateEvents:[],absChoice:{}});});
   addLog('清除本月出勤','',ym);save();renderAtt();toast('已清除 '+ym+' 出勤');}
 
@@ -4113,6 +4125,7 @@ function editDet(i,k,v){const a=detArr();if(mrec(det.id).confirmed||!a[i])return
   }save();renderDet();}
 function rmDet(i){const r=mrec(det.id),a=detArr(),d=a[i];if(r.confirmed||!d)return;
   if(det.kind==='day'&&d.leaveDesk===true){
+    if(d.leavePortalId){toast('這筆是已帶入的線上假單，不能從出勤日曆直接刪除。');return false;}
     if(!confirm('移除 '+d.date+' 的請假登記？若原有待確認出勤，將恢復為待確認。'))return;
     if(d.leaveDeskHadPending)a[i]={date:d.date,wk:wkOf(d.date),kind:'work',status:'pending',in:'',out:'',wh:0,punches:0,hours:null};
     else a.splice(i,1);
@@ -4194,12 +4207,13 @@ async function toggleLeavePortal(){
     if(!document.getElementById('leavePortalCss')){
       const css=document.createElement('link');css.id='leavePortalCss';css.rel='stylesheet';css.href='./leave-public/portal.css';document.head.append(css);
     }
-    const mod=await import('./leave-public/portal.mjs?v=leave-preapproval-1');
+    const mod=await import('./leave-public/portal.mjs?v=leave-preapproval-2');
     if(rev!==leavePortalRevision)return;
     const host=document.createElement('div');box.replaceChildren(host);
     const stop=await mod.mountLeave(host,'manager',(request,id,confirmation)=>rev===leavePortalRevision?leavePortalApply(request,id,confirmation,true):{ok:false,error:'主管畫面已關閉，請重新核對。'},{
       month:curYM,
       inspect:(request,id)=>rev===leavePortalRevision?leavePortalReconcile(request,id):{error:'主管畫面已關閉。'},
+      hasApplied:(request,id)=>rev===leavePortalRevision&&leavePortalHasApplied(request,id),
       onRecheck:run=>{if(rev===leavePortalRevision)leavePortalRecheck=run;},
       invalidate:()=>{if(rev===leavePortalRevision)invalidateLeaveCloseCheck();},
       check:(ym,readCounts)=>{if(rev!==leavePortalRevision)throw Error('主管入口已關閉，請重新開啟。');return runLeaveCloseCheck(ym,readCounts);}
@@ -4237,6 +4251,15 @@ function leavePortalPayrollTarget(req){
   return {employee:matches[0]};
 }
 // Read-only: only explicit, unchanged no-punch rows from a saved attendance import can be replaced.
+function leavePortalHasApplied(req,id){
+  if(!req||req.status!=='applied'||req.scope!=='production'||typeof req.date!=='string'||req.date.slice(0,7)!==curYM()||!LEAVE_ST.includes(req.type)||!/^[A-Za-z0-9]{20}$/.test(id))return false;
+  const matching=Object.entries(state.months[curYM()]||{}).filter(([,r])=>Object.hasOwn(r?.leavePortalReceipts||{},id)||(r?.days||[]).some(d=>d.leavePortalId===id));
+  if(matching.length!==1)return false;
+  const [eid,r]=matching[0], receipt=r.leavePortalReceipts?.[id];
+  if(req.payrollMatch==='journalName'&&state.settings.leaveJournalLinks?.[req.owner]?.employeeId!==eid)return false;
+  const days=(r.days||[]).filter(d=>d.leavePortalId===id);
+  return receipt?.date===req.date&&receipt.type===req.type&&days.length===1&&days[0].date===req.date&&days[0].status===req.type&&days[0].leaveDesk===true&&Number.isFinite(+days[0].hours)&&+days[0].hours>0;
+}
 function leavePortalReconcile(req,id){
   const deny=error=>({error});
   if(!payrollOutputSessionReady()||!sec.key||persistence.pending||persistence.error||cloud.conflict||cloud.uncertain)return deny('出勤尚未安全儲存，請先完成儲存或排除同步衝突。');

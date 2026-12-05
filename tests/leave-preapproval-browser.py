@@ -105,6 +105,16 @@ def check(browser,width):
     box.get_by_role('button',name='核對本月薪資').click()
     expect(box).to_contain_text('已核准待入考勤 3')
     assert page.evaluate("leaveCloseBlock('2026-12').length>0")
+    assert page.evaluate("clearMonth()===false")
+    assert page.evaluate("leaveDeskRaw('a','2026-12').days.filter(x=>x.leavePortalId).length===2")
+    # Synthetic damaged backup: cloud still says applied, but the row is gone locally.
+    page.evaluate("leaveDeskRaw('a','2026-12').days=leaveDeskRaw('a','2026-12').days.filter(d=>d.leavePortalId!=='a'.repeat(20));")
+    assert '有變動' in page.evaluate("leaveCloseBlock('2026-12')")
+    box.get_by_role('button',name='重新核對考勤').click()
+    expect(box).to_contain_text('這份帳冊沒有一致的請假紀錄')
+    box.get_by_role('button',name='核對本月薪資').click()
+    expect(box).to_contain_text('紀錄缺漏或不符')
+    assert page.evaluate("!payrollReadyForOutput(false)")
     ctx.close()
     print(f'PASS {width}px: approve only → import → 2 enterable/3 exceptions → remote failure and idempotent retry → monthly gate retained.')
 
