@@ -43,15 +43,16 @@ export function leaveTaipeiMonth(date=new Date()){
   const parts=new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',timeZone:'Asia/Taipei'}).formatToParts(date);
   return parts.find(p=>p.type==='year').value+'-'+parts.find(p=>p.type==='month').value;
 }
-export async function readLeaveCloseCounts(fs,requests,ym){
+export async function readLeaveCloseCounts(fs,requests,ym,hasApplied){
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym))throw Error('薪資月份格式不正確。');
-  const counts={pending:0,needsProof:0,approved:0,unknown:0};
+  const counts={pending:0,needsProof:0,approved:0,unknown:0,...(hasApplied?{appliedMismatch:0}:{})};
   const criteria=[fs.where('scope','==','production'),fs.where('date','>=',ym+'-01'),fs.where('date','<=',ym+'-31'),fs.orderBy('date','desc')];
   let cursor=null;
   for(let page=0;page<100;page++){
     const {docs}=await fs.getDocsFromServer(fs.query(requests,...criteria,...(cursor?[fs.startAfter(cursor)]:[]),fs.limit(50)));
     for(const row of docs){
-      const status=row.data().status;
+      const request=row.data(),status=request.status;
+      if(status==='applied'&&hasApplied&&!hasApplied(request,row.id))counts.appliedMismatch++;
       if(['applied','manual','rejected','withdrawn'].includes(status))continue;
       counts[['pending','needsProof','approved'].includes(status)?status:'unknown']++;
     }
@@ -60,7 +61,7 @@ export async function readLeaveCloseCounts(fs,requests,ym){
   }
   throw Error('正式假單數超過本次核對上限，尚未查完，不可月結。');
 }
-export async function readApprovedAttendancePlan(fs,requests,ym,inspect){
+export async function readApprovedAttendancePlan(fs,requests,ym,inspect,hasApplied){
   if(!validMonth(ym))throw Error('請先選擇有效的計薪月份。');
   const criteria=[fs.where('scope','==','production'),fs.where('date','>=',ym+'-01'),fs.where('date','<=',ym+'-31'),fs.orderBy('date','desc')];
   const rows=[];
@@ -68,12 +69,12 @@ export async function readApprovedAttendancePlan(fs,requests,ym,inspect){
   for(let page=0;page<100;page++){
     const {docs}=await fs.getDocsFromServer(fs.query(requests,...criteria,...(cursor?[fs.startAfter(cursor)]:[]),fs.limit(50)));
     rows.push(...docs.map(row=>({...row.data(),id:row.id})).filter(d=>d.scope==='production'&&typeof d.date==='string'&&d.date.slice(0,7)===ym));
-    if(docs.length<50)return planApprovedAttendance(rows,inspect);
+    if(docs.length<50)return planApprovedAttendance(rows,inspect,hasApplied);
     cursor=docs.at(-1);
   }
   throw Error('正式假單太多，未能核對完畢。這次不會帶入任何假單。');
 }
-export function planApprovedAttendance(rows,inspect){
+export function planApprovedAttendance(rows,inspect,hasApplied){
   const open=rows.filter(d=>!['rejected','withdrawn'].includes(d.status));
   const count=new Map(), keys=new Map();
   for(const d of open){
@@ -85,6 +86,10 @@ export function planApprovedAttendance(rows,inspect){
   }
   const ready=[],exceptions=[];
   for(const d of open){
+    if(d.status==='applied'&&hasApplied&&!hasApplied(d,d.id)){
+      exceptions.push({id:d.id,label:d.employeeLabel,date:d.date,type:d.type,reason:'假單已標為帶入，但這份帳冊沒有一致的請假紀錄。請核對帳冊版本，不要重複登記。'});
+      continue;
+    }
     if(d.status!=='approved')continue;
     const {matches,checked}=keys.get(d);
     const reason=matches.some(k=>count.get(k)>1)?'同一員工同日有多筆假單，請先核對。':checked?.error||(!checked?.basis?'缺少可核對的考勤。':'');
@@ -461,7 +466,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         const ym=settlement.month(), run=++scanRev;
         scanBox.replaceChildren(make('h4','核對已核准的假單｜'+ym),make('p','正在比對已核准的假單與已匯入的考勤…'));
         try{
-          const plan=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect);
+          const plan=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect,settlement.hasApplied);
           if(!alive(t)||run!==scanRev||settlement.month()!==ym)return;
           const header=make('p',plan.ready.length+' 筆可帶入、'+plan.exceptions.length+' 筆要人工核對。');
           header.setAttribute('role','status');
@@ -479,7 +484,7 @@ export async function mountLeave(root,mode,integrate,settlement){
           if(plan.ready.length)scanBox.append(button('帶入 '+plan.ready.length+' 筆已核對假單',()=>action(async token=>{
             settlement.invalidate();
             if(settlement.month()!==ym)return '計薪月份已切換，請重新比對。';
-            const fresh=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect);
+            const fresh=await readApprovedAttendancePlan(fs,requests,ym,settlement.inspect,settlement.hasApplied);
             if(!alive(token)||settlement.month()!==ym)return;
             if(fresh.stamp!==plan.stamp){await scanAttendance(token);return '假單或考勤已有異動，請看新的核對結果，這次尚未帶入。';}
             let done=0;const failed=[];
@@ -549,7 +554,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         if(!validMonth(ym))throw Error('請先選擇有效的計薪月份。');
         month.value=selectedMonth=ym;
         return settlement.check(ym,async()=>{
-          const counts=await readLeaveCloseCounts(fs,requests,ym);
+          const counts=await readLeaveCloseCounts(fs,requests,ym,settlement.hasApplied);
           if(!alive(t))throw Error('主管登入已變更，請重新核對。');
           await refreshList(t);
           return counts;
