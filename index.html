@@ -26,6 +26,13 @@ header.top{background:var(--ink);color:#fff}
 .brand{display:flex;align-items:baseline;gap:12px}
 .brand .mark{font-size:22px;font-weight:800;letter-spacing:.5px}
 .brand .sub{font-size:12.5px;color:#9fb2bb;letter-spacing:2px;text-transform:uppercase}
+.payroll-entry-help{margin:0 0 12px;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.55;background:#edf3f6;color:#243e50;overflow-wrap:anywhere}
+.payroll-entry-help strong{font-weight:760}
+.payroll-entry-help a{color:#174f6a;font-weight:680;text-decoration:underline;text-underline-offset:2px}
+.top .payroll-entry-help{flex-basis:100%;margin:0;background:#223b4a;color:#eaf4f7}
+.top .payroll-entry-help a{color:#bde8f4}
+#storageSetup .lockbox,#lockOverlay .lockbox{max-height:100%;overflow:auto}
+
 .period{display:flex;align-items:center;gap:8px}
 .period label{font-size:12px;color:#9fb2bb;letter-spacing:1px}
 .period input,.period select{background:#22333f;border:1px solid #34495a;color:#fff;border-radius:7px;padding:7px 10px;font-family:var(--mono);font-size:14px}
@@ -374,6 +381,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <label for="payDate" style="margin-left:14px">預定發薪日</label>
       <input type="date" id="payDate" style="width:150px" title="本月新確認薪資單使用；已確認薪資單沿用快照日期，不代表已付款。">
     </div>
+    <p class="payroll-entry-help no-print"><strong>主管核薪專用。</strong> 老師請假請從<a href="https://yenyu-bot.github.io/bhcs-system/">教室日誌</a>進入；查詢本人薪資單或更正出勤，請洽主管。</p>
   </div>
 </header>
 
@@ -1028,7 +1036,9 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 
 <!-- 新版安全儲存首次設定：不自動採信舊版 localStorage -->
 <div id="storageSetup" style="position:fixed;inset:0;z-index:10001;background:#eef2f3;display:flex;align-items:center;justify-content:center;padding:24px"><div class="lockbox" style="max-width:580px">
-  <h3>建立本版本的安全儲存</h3><p>請先關閉其他薪資分頁及舊版視窗，再匯入已核對的最新備份。舊版資料不會自動搬移、刪除或同步。</p>
+  <h3>建立本版本的安全儲存</h3>
+  <p class="payroll-entry-help no-print"><strong>主管核薪專用。</strong> 老師請假請從<a href="https://yenyu-bot.github.io/bhcs-system/">教室日誌</a>進入；查詢本人薪資單或更正出勤，請洽主管。</p>
+  <p>請先關閉其他薪資分頁及舊版視窗，再匯入已核對的最新備份。舊版資料不會自動搬移、刪除或同步。</p>
   <div id="storageSetupMsg" style="color:var(--neg);margin:12px 0">正在檢查安全儲存…</div>
   <div class="f"><label>加密備份密碼（明文備份免填）</label><input id="storageSetupPass" type="password" autocomplete="current-password"></div>
   <label class="btn primary" style="margin-top:12px">匯入已確認的最新備份<input type="file" accept=".json,application/json" style="display:none" onchange="initializeFromBackup(this)"></label>
@@ -1052,6 +1062,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <!-- 鎖定畫面 -->
 <div id="lockOverlay"><div class="lockbox">
   <div style="font-size:18px;font-weight:800;margin-bottom:4px">百宏文教機構 · 薪資系統</div>
+  <p class="payroll-entry-help no-print"><strong>主管核薪專用。</strong> 老師請假請從<a href="https://yenyu-bot.github.io/bhcs-system/">教室日誌</a>進入；查詢本人薪資單或更正出勤，請洽主管。</p>
   <div id="lockIntro" style="font-size:13px;color:var(--muted);margin-bottom:16px">資料已加密，請輸入密碼解鎖</div>
   <div class="f"><input type="password" id="lockPass" placeholder="密碼" autocomplete="current-password"></div>
   <div id="lockMsg" style="color:var(--neg);font-size:12.5px;min-height:18px;margin:6px 0"></div>

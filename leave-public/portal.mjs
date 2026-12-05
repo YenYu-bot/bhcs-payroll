@@ -125,7 +125,7 @@ export async function mountLeave(root,mode,integrate,settlement){
   const objectsClear=()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();};
   const alive=(token)=>!closed&&root.isConnected&&token===epoch;
   const uiError=(e)=>e?.code==='permission-denied'?'權限或假單狀態已變更，請重新整理。':e?.code?.startsWith('auth/')?'登入未完成，請用已開通的 Google 帳號再試一次。':!e?.code&&e?.message?e.message:'連線或儲存未完成，請再試一次。';
-  let note;
+  let note,staffLoginMessage='';
   const say=(s)=>{if(note&&note.isConnected)note.textContent=s;};
   const action=async(fn)=>{
     if(busy||closed)return;
@@ -169,7 +169,7 @@ export async function mountLeave(root,mode,integrate,settlement){
     scheduleRefresh(data.until);
   }
   function showLogin(message=''){
-    base();say(message);
+    base();say(message||staffLoginMessage);staffLoginMessage='';
     if(mode==='manager'){
       root.append(button('使用主管 Google 帳號登入',()=>action(()=>au.signInWithPopup(auth,new au.GoogleAuthProvider()).then(()=>''))));
       return;
@@ -178,25 +178,37 @@ export async function mountLeave(root,mode,integrate,settlement){
     id.autocomplete='username';id.required=true;id.maxLength=64;
     password.type='password';password.autocomplete='current-password';password.required=true;
     const submit=make('button','使用教室日誌帳號登入');submit.type='submit';f.append(submit);
-    f.addEventListener('submit',e=>{e.preventDefault();action(async()=>{
+    let checking=false;
+    f.addEventListener('submit',async e=>{
+      e.preventDefault();
+      if(checking||closed)return;
+      const token=epoch,loginNote=note;
       const userId=id.value.trim().toLowerCase(),pw=password.value;
       password.value='';
-      if(!/^[a-z0-9_-]{3,64}$/.test(userId)||!pw)throw Error('請輸入有效的教室日誌帳號和密碼。');
+      if(!/^[a-z0-9_-]{3,64}$/.test(userId)||!pw){say('請輸入有效的教室日誌帳號和密碼。');return;}
+      checking=true;submit.disabled=true;
       try{
         say('正在核對教室日誌帳號…');
         const login=await get(fs.doc(journalDb,'logins',userId)),email=login.data()?.authEmail;
+        if(!alive(token))return;
         if(typeof email!=='string'||!email.endsWith('@bhcs.local')||email==='admin@bhcs.local')throw Error('帳號或密碼不正確。');
+        say('正在驗證教室日誌密碼…');
         await au.signInWithEmailAndPassword(journalAuth,email,pw);
-        say('正在驗證請假入口權限…');
+        if(!alive(token))return;
+        say('正在取得請假系統登入權限…');
         // The password sign-in just issued a fresh token. Renewal still forces a refresh.
         await exchange(false);
       }catch(err){
-        await signOutAll();
-        if(err?.code?.startsWith('auth/'))throw Error('帳號或密碼不正確，或登入暫時受限。');
-        throw err;
-      }
-      return '';
-    });});
+        if(!alive(token))return;
+        const message=err?.code?.startsWith('auth/')?'帳號或密碼不正確，或登入暫時受限。':uiError(err);
+        if(auth.currentUser||journalAuth.currentUser){
+          staffLoginMessage=message;
+          await signOutAll().catch(()=>{});
+        }
+        // If auth did not change, the existing form still owns its status.
+        if(alive(token)&&note===loginNote)say(message);
+      }finally{checking=false;if(alive(token)&&note===loginNote)submit.disabled=false;}
+    });
     root.append(f);
   }
   async function showProof(id,box,token){
@@ -420,7 +432,8 @@ export async function mountLeave(root,mode,integrate,settlement){
       }
       docIds=[];submittedJson='';
       f.reset();mode.onchange();attach.open=false;dateChanged();summary.textContent='先選開始日期。';
-      if(alive(token)){try{await refreshList(token);}catch{return '已送出 '+chosen.length+' 天的假單。清單暫未更新，請重新整理，不必重送。';}}
+      // History is independent of the confirmed submission, even if refreshing it fails.
+      if(alive(token))void refreshList(token).catch(()=>{});
       const otherMonths=[...new Set(chosen.map(date=>date.slice(0,7)))].filter(ym=>ym!==listMonth?.value);
       return '已送出 '+chosen.length+' 天的假單，等待主管核對。'+(otherMonths.length?' 要查看 '+otherMonths.join('、')+' 的假單，請手動切換「請假月份」。':'');
     });});
@@ -504,14 +517,23 @@ export async function mountLeave(root,mode,integrate,settlement){
         }
         if(alive(t)&&run===scanRev)scanBox.append(button('重新核對考勤',()=>action(token=>scanAttendance(token)),true));
       }
-      let cursor=null;
+      let cursor=null,loadingMore=false;
+      const historyNote=mode==='staff'?make('p'):null;
+      historyNote?.setAttribute('role','status');
       refreshList=async function(t,more=false){
+        if(more&&loadingMore)return;
         const current=++rev;
+        loadingMore=more;
         const parts=mode==='staff'?[fs.where('owner','==',user.uid)]:[fs.where('scope','==','production')];
         if(mode==='staff'&&member.formalPayroll===true)parts.push(fs.where('scope','==','production'));
         const ym=month.value;
         if(!validMonth(ym))throw Error('請選擇有效的請假月份。');
-        if(!more){objectsClear();cursor=null;results.replaceChildren(make('p','正在讀取 '+ym+' 的假單…'));}
+        if(!more){
+          objectsClear();cursor=null;
+          const loading='正在讀取 '+ym+' 的假單…';
+          if(historyNote){results.replaceChildren();historyNote.textContent=loading;}
+          else results.replaceChildren(make('p',loading));
+        }else if(historyNote)historyNote.textContent='正在載入更多假單…';
         parts.push(fs.where('date','>=',ym+'-01'),fs.where('date','<=',ym+'-31'));
         parts.push(fs.orderBy('date','desc'));
         if(more&&cursor)parts.push(fs.startAfter(cursor));
@@ -519,10 +541,15 @@ export async function mountLeave(root,mode,integrate,settlement){
         let response;
         try{response=await fs.getDocsFromServer(fs.query(requests,...parts));}
         catch(e){
-          if(alive(t)&&current===rev&&!more)results.replaceChildren(make('p','暫時無法讀取 '+ym+' 的假單，請按「重新整理假單」再試。'));
+          if(alive(t)&&current===rev){
+            const warning='暫時無法讀取 '+ym+' 的假單，請按「重新整理假單」再試。';
+            if(historyNote)historyNote.textContent=warning;
+            else if(!more)results.replaceChildren(make('p',warning));
+          }
           throw e;
-        }
+        }finally{if(current===rev)loadingMore=false;}
         if(!alive(t)||current!==rev)return;
+        if(historyNote)historyNote.textContent='';
         if(!more){
           objectsClear();results.replaceChildren();
           if(groups){
@@ -542,12 +569,14 @@ export async function mountLeave(root,mode,integrate,settlement){
         if(groups)for(const group of [groups.open,groups.closed])if(!group.children.length){
           const empty=make('p',response.size===50?'已載入的正式假單中沒有此類紀錄。':'目前沒有此類假單。');empty.className='lv-empty';group.append(empty);
         }
-        if(response.size===50){const moreBtn=button('顯示更多',()=>action(t=>refreshList(t,true)),true);moreBtn.classList.add('lv-more');results.append(moreBtn);}
+        if(response.size===50){const moreBtn=button('顯示更多',()=>mode==='staff'?void refreshList(token,true).catch(()=>{}):action(t=>refreshList(t,true)),true);moreBtn.classList.add('lv-more');results.append(moreBtn);}
       };
       month.onchange=()=>{
-        if(busy||!validMonth(month.value)){month.value=selectedMonth;return;}
+        if((mode==='manager'&&busy)||!validMonth(month.value)){month.value=selectedMonth;return;}
         selectedMonth=month.value;
-        settlement?.invalidate();action(t=>refreshList(t));
+        settlement?.invalidate();
+        if(mode==='staff')void refreshList(token).catch(()=>{});
+        else action(t=>refreshList(t));
       };
       if(month&&settlement)controls.append(button('核對本月薪資',()=>action(async t=>{
         const ym=settlement.month();
@@ -560,16 +589,22 @@ export async function mountLeave(root,mode,integrate,settlement){
           return counts;
         });
       }),true));
-      listControls.append(button('重新整理假單',()=>action(async t=>{settlement?.invalidate();await refreshList(t);return '已重新整理。';}),true));
+      listControls.append(button('重新整理假單',()=>mode==='staff'?void refreshList(token).catch(()=>{}):action(async t=>{settlement?.invalidate();await refreshList(t);return '已重新整理。';}),true));
       controls.append(button('登出',()=>signOutAll(),true));
       if(mode==='staff')submitForm(user);
       list(mode==='staff'?'我的申請進度':'正式員工假單',results);
       if(mode==='staff')root.insertBefore(listControls,results);
       root.insertBefore(hint,results);
+      if(historyNote)root.insertBefore(historyNote,results);
       if(scanBox){
         scanBox.className='lv-section';root.insertBefore(scanBox,results);
         settlement.onRecheck?.(()=>{if(alive(token))void action(t=>scanAttendance(t));});
         void scanAttendance(token);
+      }
+      if(mode==='staff'){
+        say('登入成功，可以填寫假單。');
+        void refreshList(token).catch(()=>{});
+        return;
       }
       month.disabled=true;
       try{await refreshList(token);if(alive(token))say('');}
