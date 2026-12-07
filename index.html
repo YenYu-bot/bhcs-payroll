@@ -32,6 +32,16 @@ header.top{background:var(--ink);color:#fff}
 .top .payroll-entry-help{flex-basis:100%;margin:0;background:#223b4a;color:#eaf4f7}
 .top .payroll-entry-help a{color:#bde8f4}
 #storageSetup .lockbox,#lockOverlay .lockbox{max-height:100%;overflow:auto}
+.hr-setup-card{border:1px solid var(--line-strong);border-radius:12px;padding:12px;margin:12px 0}
+.hr-setup-card h4,.hr-close-card h4{margin:0 0 5px}
+.hr-setup-card p,.hr-close-card p{margin:5px 0 9px;overflow-wrap:anywhere}
+.hr-close-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.hr-close-card{border:1px solid var(--line-strong);border-radius:12px;padding:12px;min-width:0}
+.hr-import-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0;list-style:none;margin:0 0 12px}
+.hr-import-steps li{padding:9px;border:1px solid var(--line-strong);border-radius:8px}
+.hr-import-steps [aria-current="step"]{border-color:var(--primary,#405d9a);font-weight:700}
+.hr-choose[aria-disabled="true"]{opacity:.65}
+@media(max-width:650px){.hr-close-grid,.hr-import-steps{grid-template-columns:1fr}}
 
 .period{display:flex;align-items:center;gap:8px}
 .period label{font-size:12px;color:#9fb2bb;letter-spacing:1px}
@@ -423,7 +433,11 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <section class="view on no-print" id="v-workbench" aria-labelledby="wbTitle">
   <div class="wb-head"><div><h2 class="vh" id="wbTitle">月結工作台</h2><p class="vlead">先匯入出勤、處理異常，再檢查並確認薪資單。這裡不會替你修改紀錄或確認薪資。全員確認後，可在這裡同步並封存。</p></div><span class="wb-month" id="wbMonth"></span></div>
   <section class="wb-next" aria-labelledby="wbNextTitle"><div><span class="muted">下一步</span><h3 id="wbNextTitle"></h3><p id="wbNextDetail"></p></div><button class="btn primary wb-action" id="wbNext" type="button">開始</button></section>
-  <p class="archive-summary" id="workbenchArchiveStatus" role="status" hidden></p>
+  <section class="hr-close-grid" aria-label="本月結算進度">
+    <div class="hr-close-card"><h4>1. 薪資確認</h4><p id="wbConfirmState"></p></div>
+    <div class="hr-close-card"><h4>2. 正式薪資單</h4><p id="wbOutputState"></p><button class="btn ghost wb-action" type="button" id="wbOutputAction" data-wb-act="slip">查看正式輸出選項</button></div>
+    <div class="hr-close-card"><h4>3. 雲端月結封存</h4><p id="wbArchiveGate"></p><p class="archive-summary" id="workbenchArchiveStatus" role="status" hidden></p></div>
+  </section>
   <details class="wb-shortcuts"><summary>其他月結工具</summary>
   <nav class="wb-tools" aria-label="月結步驟">
     <button class="btn ghost wb-action" type="button" data-wb-act="att">1. 上傳／預覽出勤</button>
@@ -507,8 +521,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   <p class="vlead">上傳打卡 XLSX 或出勤 CSV，自動核算休息日加班費、請假天數與每日遲到／早退扣薪。也可略過上傳，直接於下方手動輸入。</p>
 
   <div class="card pad">
+    <ol id="attendanceImportSteps" class="hr-import-steps" aria-label="出勤匯入步驟">
+      <li aria-current="step">1. 讀取教室日誌名冊</li><li>2. 選擇出勤檔案</li><li>3. 預覽並確認寫入</li>
+    </ol>
+    <p id="attendanceJournalStatus" role="status" style="font-size:13px">尚未讀取教室日誌名冊。</p>
     <div class="toolbar" style="margin-bottom:14px">
-      <button type="button" class="btn primary sm" onclick="requestAttendanceJournalRoster()">從教室日誌讀取名冊</button>
+      <button type="button" class="btn primary sm" id="attendanceRosterBtn" onclick="requestAttendanceJournalRoster()">從教室日誌讀取名冊</button>
       <button class="btn ghost sm" onclick="downloadTemplate()">⬇ 下載 CSV 範本</button>
       <div class="spacer"></div>
       <div class="enc">編碼
@@ -518,13 +536,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         </select>
       </div>
     </div>
-    <label class="drop" id="drop">
+    <div class="drop" id="drop">
       <div class="ic">📄</div>
-      <div class="t">點此選擇檔案，或拖曳到這裡</div>
+      <div class="t"><button id="attChoose" type="button" class="btn ghost hr-choose" aria-describedby="attendanceJournalStatus" aria-disabled="true">選擇出勤檔案</button>，或拖曳到這裡</div>
       <div class="s">支援打卡機匯出 <b>.xlsx</b>（自動抓休息日工時／遲到早退），或自訂 CSV（姓名,日期,假別,時數,遲到分鐘,早退分鐘）<br>假別可填：休息日、平日加班、國定假日、病假、不扣全勤病假、安胎、未滿3月流產、照顧家人事假、生理假、事假、家庭照顧假、婚假／喪假／公假、特休、正常<br>先由主管讀取教室日誌名冊，再比對出勤表、薪資與日誌姓名；不看工號、不要求先綁定。</div>
       <input type="file" id="attFile" accept=".csv,.txt,.xlsx" hidden>
-    </label>
-    <p id="attendanceJournalStatus" role="status" style="font-size:13px">尚未讀取教室日誌名冊。</p>
+    </div>
     <div id="parseMsg" style="margin-top:12px;font-size:13px"></div>
   </div>
 
@@ -1036,16 +1053,24 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 
 <!-- 新版安全儲存首次設定：不自動採信舊版 localStorage -->
 <div id="storageSetup" style="position:fixed;inset:0;z-index:10001;background:#eef2f3;display:flex;align-items:center;justify-content:center;padding:24px"><div class="lockbox" style="max-width:580px">
-  <h3>建立本版本的安全儲存</h3>
+  <h3>接回百宏帳冊，或建立新帳冊</h3>
   <p class="payroll-entry-help no-print"><strong>主管核薪專用。</strong> 老師請假請從<a href="https://yenyu-bot.github.io/bhcs-system/">教室日誌</a>進入；查詢本人薪資單或更正出勤，請洽主管。</p>
-  <p>請先關閉其他薪資分頁及舊版視窗，再匯入已核對的最新備份。舊版資料不會自動搬移、刪除或同步。</p>
+  <p>本瀏覽器尚未開啟帳冊。換電腦或第一次接手百宏薪資，請選「接回百宏既有帳冊」。</p>
   <div id="storageSetupMsg" style="color:var(--neg);margin:12px 0">正在檢查安全儲存…</div>
-  <div class="f"><label>加密備份密碼（明文備份免填）</label><input id="storageSetupPass" type="password" autocomplete="current-password"></div>
-  <label class="btn primary" style="margin-top:12px">匯入已確認的最新備份<input type="file" accept=".json,application/json" style="display:none" onchange="initializeFromBackup(this)"></label>
+  <section class="hr-setup-card" aria-labelledby="restoreLedgerTitle">
+  <h4 id="restoreLedgerTitle">接回百宏既有帳冊（建議）</h4>
+  <p>先關閉其他薪資分頁，向主管取得已核對的最新帳冊備份。若手上沒有備份，請先找主管，不要建立空白帳冊。舊資料不會自動搬移、刪除或同步。</p>
+  <div class="f"><label for="storageSetupPass">加密備份密碼（明文備份免填）</label><input id="storageSetupPass" type="password" autocomplete="current-password"></div>
+  <button type="button" class="btn primary" onclick="$('storageSetupFile').click()">匯入已確認的最新備份</button><input id="storageSetupFile" type="file" accept=".json,application/json" hidden onchange="initializeFromBackup(this)">
+  </section>
+  <section class="hr-setup-card" aria-labelledby="newLedgerTitle">
+  <h4 id="newLedgerTitle">只有從未建過帳冊，才從空白開始</h4>
+  <button class="btn ghost" onclick="createBlankStorage()">建立全新空白資料</button>
+  </section>
+  <details><summary>舊版資料與原始復原工具</summary>
   <button class="btn ghost" style="margin-top:12px" onclick="exportCanonicalRaw()">匯出安全儲存原始紀錄</button>
   <button class="btn ghost" style="margin-top:12px" onclick="exportLegacyStorage()">匯出目前可見的舊版原始副本</button>
-  <button class="btn danger" style="margin-top:12px" onclick="createBlankStorage()">建立全新空白資料</button>
-  <p style="font-size:12px">舊版原始封存不保證最新，也不是可直接匯入的標準備份。若儲存被阻擋，系統不會退回舊方式寫入。</p>
+  <p style="font-size:12px">舊版原始封存不保證最新，也不是可直接匯入的標準備份。若儲存被阻擋，系統不會退回舊方式寫入。</p></details>
 </div></div>
 <div id="legacyWarning" style="position:fixed;bottom:0;left:0;right:0;z-index:10002;display:none;background:#fff3cd;color:#664d03;padding:10px 16px;font-size:13px"></div>
 
@@ -1396,6 +1421,7 @@ function renderWorkbenchNext(active,valid,employeeCount){
   if(wbNextTimer!==null){clearTimeout(wbNextTimer);wbNextTimer=null;}
 
   const next=(title,detail,label,act,id='')=>{
+    renderWorkbenchClose();
     $('wbNextTitle').textContent=title;$('wbNextDetail').textContent=detail;
     const b=$('wbNext');b.textContent=label;b.dataset.wbAct=act;b.dataset.wbId=id;b.dataset.wbKey='next:'+act;b.disabled=!act||(act==='archive'&&combinedSyncBusy);
   };
@@ -1417,7 +1443,7 @@ function renderWorkbenchNext(active,valid,employeeCount){
   const block=leaveCloseBlock(curYM(),!open.length);
   if(block)return open.length
     ?next('核對本月正式假單',block+' 同月共用，不必逐人重做。','前往核對假單','leaveClose')
-    :next('全員已確認，輸出前須核對假單',block+' 核對後，「同步並封存本月」或正式輸出才會出現；不用逐人重新確認。','核對輸出前的假單','leaveClose');
+    :next('全員已確認，輸出前須核對假單',block+' 核對後可正式輸出，不用重新確認每位員工。雲端封存是另一個動作。','核對輸出前的假單','leaveClose');
   // Update the visible shortcut when its check expires. It never extends the real gate.
   const ym=curYM(),until=leaveCloseCheck.at+(open.length?LEAVE_CONFIRM_WINDOW_MS:LEAVE_OUTPUT_WINDOW_MS);
   wbNextTimer=setTimeout(()=>{wbNextTimer=null;if(activeView()==='workbench'&&curYM()===ym)renderWorkbenchNext(active,valid,employeeCount);},Math.max(0,until-Date.now())+1);
@@ -1504,7 +1530,7 @@ function workbenchClick(ev){
   if(!workbenchTabs.includes(act))return;
   workbenchOrigin=origin;
   document.querySelector(`.step[data-v="${act}"]`).click();
-  const view=$('v-'+act),target=act==='att'?$('drop'):act==='slip'&&id&&selectPayrollSlip(id,true)?$('slipEmployee'):null;
+  const view=$('v-'+act),target=act==='att'?$('attendanceRosterBtn'):act==='slip'&&id&&selectPayrollSlip(id,true)?$('slipEmployee'):null;
   workbenchFocus(target||view.querySelector('h2'));
 }
 $('v-workbench').addEventListener('click',workbenchClick);
@@ -2102,8 +2128,8 @@ function openLeaveCloseReview(){
   if($('leavePortalManager').hidden)toggleLeavePortal();
   else $('leavePortalManager').scrollIntoView({block:'nearest'});
 }
-function payrollReadyForOutput(notify=true){
-  const stop=msg=>{if(notify)toast(msg);return false;};
+function payrollOutputBlock(){
+  const stop=msg=>msg;
   if(!payrollOutputSessionReady())return stop('請先解鎖並確認資料可用，再輸出薪資');
   if(persistence.pending||persistence.error)return stop('薪資資料尚未安全儲存，請等儲存完成或重試後再正式輸出');
   const roster=payrollMonthRoster();
@@ -2112,7 +2138,20 @@ function payrollReadyForOutput(notify=true){
   if(records.some(r=>!r?.confirmed||!r.snapshot))return stop('尚有薪資單未確認；可預覽或列印內部草稿，確認全部後才能正式輸出');
   if(records.some(r=>r.snapshot.settlementBlocked||r.snapshot.pendingReviews))return stop('已確認資料仍有未完成核算，請先核對，暫不可正式輸出');
   const leaveBlock=leaveCloseBlock(curYM(),true);if(leaveBlock)return stop(leaveBlock);
-  return true;
+  return '';
+}
+function payrollReadyForOutput(notify=true){
+  const block=payrollOutputBlock();
+  if(block&&notify)toast(block);
+  return !block;
+}
+function renderWorkbenchClose(){
+  const roster=payrollMonthRoster(),count=roster.filter(({r})=>r?.confirmed&&r.snapshot).length;
+  $('wbConfirmState').textContent=roster.length?count+'／'+roster.length+' 人已確認。確認不等於已發薪。':'本月尚無應核薪人員。';
+  const block=payrollOutputBlock(),button=$('wbOutputAction');
+  $('wbOutputState').textContent=block||'可正式匯出或列印，不必等待雲端封存。';
+  button.disabled=!!block;
+  $('wbArchiveGate').textContent=connectedMonthArchive?'與正式輸出分開；未確認的草稿不會封存。':'雲端封存尚未就緒；不影響符合條件的正式輸出。';
 }
 let payrollPrintRequest=null;
 function payrollBeforePrint(){
@@ -3505,6 +3544,11 @@ function defaultSched(){const s={};for(let i=0;i<7;i++)s['d'+i]={type:i===0?'off
 
 $('attFile').addEventListener('change',ev=>handleFile(ev.target.files[0]));
 const drop=$('drop');
+$('attChoose').addEventListener('click',()=>{
+ if(!attendanceCanImport()){attendancePreviewNotice('請先解鎖薪資系統並處理安全儲存提示。');return;}
+ if(!currentAttendanceJournalRoster()){attendancePreviewNotice('請先完成第 1 步：由主管從教室日誌傳送名冊。');return;}
+ $('attFile').click();
+});
 ['dragover','dragenter'].forEach(t=>drop.addEventListener(t,ev=>{ev.preventDefault();drop.classList.add('hover');}));
 ['dragleave','drop'].forEach(t=>drop.addEventListener(t,ev=>{ev.preventDefault();drop.classList.remove('hover');}));
 drop.addEventListener('drop',ev=>{if(ev.dataTransfer.files[0])handleFile(ev.dataTransfer.files[0]);});
@@ -3642,11 +3686,20 @@ function derivePunch(days,e){const hol=employeeHolidaySet(e),ty=typhoonSet(),out
   return {days:out,lateEvents,workHours:+(workMin/60).toFixed(2)};}
 
 let attendancePreview=null,attendanceReadSeq=0;
-let attendanceJournalRoster=null,attendanceJournalPending=null;
+let attendanceJournalRoster=null,attendanceJournalPending=null,attendanceJournalExpiry=null;
 const ATTENDANCE_JOURNAL_TTL=10*60*1000;
-function attendanceJournalNotice(msg){$('attendanceJournalStatus').textContent=msg;}
+function renderAttendanceImportSteps(){
+ const steps=$('attendanceImportSteps'),choose=$('attChoose');
+ if(!steps?.children||!choose)return;
+ const ready=!!currentAttendanceJournalRoster();
+ const step=!ready?1:attendancePreview?3:2;
+ [...steps.children].forEach((el,i)=>{if(i+1===step)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');});
+ choose.setAttribute('aria-disabled',String(!ready));
+}
+function attendanceJournalNotice(msg){$('attendanceJournalStatus').textContent=msg;renderAttendanceImportSteps();}
 function clearAttendanceJournalRoster(){
  const pending=attendanceJournalPending;attendanceJournalPending=null;
+ clearTimeout(attendanceJournalExpiry);attendanceJournalExpiry=null;
  if(pending)clearTimeout(pending.timer);
  attendanceJournalRoster=null;attendancePreview=null;attendanceReadSeq++;
  attendanceJournalNotice('尚未讀取教室日誌名冊。');
@@ -3679,7 +3732,13 @@ function receiveAttendanceJournalRoster(ev){
  if(!attendanceCanImport()||p.epoch!==dataEpoch||Date.now()>=p.expires||!validAttendanceJournalRoster(d.rows))return;
  clearTimeout(p.timer);attendanceJournalPending=null;
  attendanceJournalRoster={rows:d.rows.map(r=>({name:attendanceName(r.name),account:r.account})),expires:Date.now()+ATTENDANCE_JOURNAL_TTL,epoch:dataEpoch};
- attendanceJournalNotice('已讀取教室日誌名冊 '+d.rows.length+' 人。現在可選擇出勤檔案；名冊僅供本次比對。');
+ attendanceJournalNotice('已讀取教室日誌名冊 '+d.rows.length+' 人。現在可選擇出勤檔案；名冊 10 分鐘內有效。');
+ attendanceJournalExpiry=setTimeout(()=>{
+   attendanceJournalExpiry=null;const hadPreview=!!attendancePreview;
+   attendancePreview=null;attendanceJournalRoster=null;attendanceReadSeq++;
+   attendanceJournalNotice('教室日誌名冊已過期，請重新讀取。');
+   if(hadPreview)attendancePreviewNotice('名冊已過期，預覽未寫入。請重新讀取名冊後再選檔。');
+ },ATTENDANCE_JOURNAL_TTL);
  p.popup.postMessage({type:'bhcs-journal-roster-received-v1',nonce:p.nonce},location.origin);
 }
 window.addEventListener('message',receiveAttendanceJournalRoster);
@@ -3688,10 +3747,11 @@ function currentAttendanceJournalRoster(){
 }
 
 function attendanceCanImport(){return localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.freezeCount;}
-function attendancePreviewNotice(msg,leaveNext=false){$('parseMsg').innerHTML='<p role="status">'+esc(msg)+'</p>'+(leaveNext?'<button type="button" class="btn primary" onclick="openLeaveCloseReview()">核對已核准的假單</button>':'');}
+function attendancePreviewNotice(msg,leaveNext=false){renderAttendanceImportSteps();$('parseMsg').innerHTML='<p role="status">'+esc(msg)+'</p>'+(leaveNext?'<button type="button" class="btn primary" onclick="openLeaveCloseReview()">核對已核准的假單</button>':'');}
 function cancelAttendanceImport(){attendanceReadSeq++;attendancePreview=null;attendancePreviewNotice('已取消匯入，出勤及月份皆未變更。');}
 async function handleFile(f){
  if(!f||!attendanceCanImport())return;
+ if(!currentAttendanceJournalRoster()){$('attFile').value='';return attendancePreviewNotice('請先按「從教室日誌讀取名冊」，由主管確認傳送後再選檔。');}
  const read=++attendanceReadSeq,epoch=dataEpoch,input=inputGeneration;
  attendancePreview=null;attendancePreviewNotice('讀取中…');
  $('attFile').value='';
@@ -3801,7 +3861,7 @@ function ingestRows(rows,fname){
      entries.push({eid:e.id,name:e.name,journalName:journal.name,journalAccount:journal.account,status:plan&&!plan.changes.length?'unchanged':status,dates,priorDays,delta,plan});
    }
    const impact=entries.filter(x=>x.plan&&(x.plan.missing.length||x.plan.reductions.length)),partialOnly=impact.some(x=>x.status==='overwrite');
-   attendancePreview={ym,fname,isPunch,entries,partialOnly,stamp:attendanceImportStamp(ym)};
+   attendancePreview={ym,fname,isPunch,entries,partialOnly,stamp:attendanceImportStamp(ym)};renderAttendanceImportSteps();
    const statusLabels={add:'新增',overwrite:'更新',unchanged:'資料相同，保留核定',locked:'已確認，略過',protected:'已有請假登記或計時假日核對，略過'};
    const count=k=>entries.filter(x=>x.status===k).length;
    const tr=entries.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.journalName)+'（'+esc(x.journalAccount)+'）</td><td>'+statusLabels[x.status]+'</td><td>'+x.priorDays+' → '+(x.status==='add'||x.status==='overwrite'?x.plan.patch.days.length:x.priorDays)+'</td><td>'+esc(x.dates.join('、'))+'</td></tr>').join('');
@@ -3815,7 +3875,7 @@ function ingestRows(rows,fname){
 }
 function commitAttendanceImport(partial=false){
  const p=attendancePreview;if(!p)return false;
- if(!attendanceCanImport()||!currentAttendanceJournalRoster()||attendanceImportStamp(p.ym)!==p.stamp){attendancePreviewNotice('預覽已失效：月份、員工、出勤或儲存狀態已有變更。請重新選檔。');return false;}
+ if(!attendanceCanImport()||!currentAttendanceJournalRoster()||attendanceImportStamp(p.ym)!==p.stamp){attendancePreview=null;attendancePreviewNotice('預覽已失效：月份、員工、出勤或儲存狀態已有變更。請重新選檔。');return false;}
  if(p.partialOnly&&partial!==true)return false;
  const writes=p.entries.filter(x=>x.status==='add'||x.status==='overwrite');
  if(!writes.length){attendancePreviewNotice('未寫入：資料相同或已受保護，原紀錄與核定保留。');return false;}
@@ -5032,7 +5092,7 @@ async function replaceLocalState(next,key,salt,epoch,expected,pending,disable=fa
 
 function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Promise.resolve(false);invalidateSavedRestLeaveReviews();invalidateSavedExtraBudgets();persistence.pending++;
   saveChain=dataOp(async epoch=>{await persistSnapshot(JSON.stringify(state),sec.key,sec.salt,epoch);savedOK();schedulePush();return true;})
-    .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;});return saveChain;}
+    .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;if(activeView()==='workbench')renderWorkbenchClose();});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
 function maskData(on){if(on){clearHistoryDetails();archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}

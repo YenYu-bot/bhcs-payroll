@@ -118,11 +118,13 @@ def exercise(browser, url, width):
       for(const e of state.employees)if(!setConfirm(e.id,true))throw Error('fixture did not confirm');
       renderWorkbench();
     }""")
-    expect(next_action).to_have_text("查看正式輸出選項")
+    expect(next_action).to_have_text("同步並封存本月")
+    expect(page.locator("#wbOutputAction")).to_be_enabled()
     # Leave the page open across the real output deadline; the recommendation must
     # refresh without extending the gate or asking for another approval on each payslip.
     page.evaluate("""() => {leaveCloseCheck.at=Date.now()-LEAVE_OUTPUT_WINDOW_MS+300;renderWorkbench();}""")
     expect(next_action).to_have_text("核對輸出前的假單")
+    expect(page.locator("#wbOutputAction")).to_be_disabled()
     expect(page.locator("#wbNextDetail")).to_contain_text("不用重新確認每位員工")
     ctx.close()
     print(f"PASS {width}px: scoped 120-minute/direct and 121-minute/manual review, safe global batch, return focus and month-wide supervisor link.")

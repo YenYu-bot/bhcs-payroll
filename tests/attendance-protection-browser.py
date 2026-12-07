@@ -26,11 +26,39 @@ def check(browser,url,width):
       const sched=defaultSched();for(let k=1;k<=5;k++)sched['d'+k]={type:'work',start:'09:00',end:'17:00'};
       state.employees=[{id:'a',name:'測試甲',payType:'monthly',base:36000,hire:'2024-01-01',lateePolicy:'deduct',sched}];
       $('pYear').value='2026';$('pMonth').value='11';
-      attendanceJournalRoster={rows:[{name:'測試甲',account:'synthetic'}],expires:Date.now()+600000,epoch:dataEpoch};renderActive();
+      renderActive();
     }""")
     nav=p.locator('#stepNav');nav.locator('[data-v=att]').click();p.locator('#encoding').select_option('utf-8')
     preview=p.locator('#parseMsg')
-    def upload(ds,first='09:20'): p.locator('#attFile').set_input_files(file(ds,first));expect(preview).to_contain_text('出勤匯入預覽')
+    active_step=p.locator('#attendanceImportSteps [aria-current=step]')
+    expect(active_step).to_contain_text('讀取教室日誌名冊')
+    expect(p.locator('#attChoose')).to_be_disabled()
+    p.locator('#attFile').set_input_files(file(D))
+    expect(preview).to_contain_text('由主管確認傳送後再選檔')
+    # Deliver the same synthetic two-window receipt as the real button, without Firebase.
+    p.context.route('**/bhcs-system/',lambda r:r.fulfill(status=200,content_type='text/html',body='<title>合成教室日誌</title>'))
+    with p.expect_popup() as opening:
+        p.locator('#attendanceRosterBtn').click()
+    journal=opening.value
+    expect(p.locator('#attendanceJournalStatus')).to_contain_text('用主管帳號確認傳送名冊')
+    journal.wait_for_load_state()
+    p.evaluate("""()=>{const start=window.setTimeout;window.setTimeout=(f,ms,...args)=>{
+      if(ms===ATTENDANCE_JOURNAL_TTL)window.expireSyntheticRoster=f;
+      return start(f,ms,...args);
+    };}""")
+    journal.evaluate("""()=>window.opener.postMessage({type:'bhcs-journal-roster-v1',
+      nonce:new URLSearchParams(location.hash.slice(1)).get('payroll-roster'),
+      rows:[{name:'測試甲',account:'synthetic'}]},location.origin)""")
+    expect(p.locator('#attendanceJournalStatus')).to_contain_text('已讀取教室日誌名冊 1 人')
+    expect(active_step).to_contain_text('選擇出勤檔案')
+    expect(p.locator('#attChoose')).to_be_enabled()
+    def upload(ds,first='09:20'):
+        p.locator('#attFile').set_input_files(file(ds,first))
+        expect(preview).to_contain_text('出勤匯入預覽')
+        expect(active_step).to_contain_text('預覽並確認寫入')
+    upload(D)
+    preview.get_by_role('button',name='取消，不變更').click()
+    expect(active_step).to_contain_text('選擇出勤檔案')
     def close_if():
         if p.locator('#absModal').is_visible():p.locator('#absModal').get_by_role('button',name='完成').click()
     upload(D);preview.get_by_role('button',name='確認寫入 2026-11').click();close_if()
@@ -53,6 +81,14 @@ def check(browser,url,width):
     assert p.evaluate("(d)=>!mrec('a').lateEvents.some(x=>x.date===d)",D[0])
     i.fill('');i.press('Tab');expect(row.get_by_role('button',name='核對補卡')).to_be_visible()
     assert p.evaluate("compute(emp('a')).settlementBlocked")
+    p.locator('#detModal').get_by_role('button',name='完成').click()
+    upload(D)
+    p.evaluate('expireSyntheticRoster()')
+    expect(p.locator('#attendanceJournalStatus')).to_contain_text('名冊已過期')
+    expect(active_step).to_contain_text('讀取教室日誌名冊')
+    expect(preview).to_contain_text('預覽未寫入')
+    expect(preview.get_by_role('button',name='確認寫入 2026-11')).to_have_count(0)
+    assert p.evaluate("!commitAttendanceImport()")
     p.close();print('PASS',width,'px: identical import, selective update, later dates protected, 121-minute gate, restored punctuality and missing punch blocked')
 
 if __name__=='__main__':
