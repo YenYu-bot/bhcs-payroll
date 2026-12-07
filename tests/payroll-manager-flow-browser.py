@@ -150,9 +150,11 @@ def check(page,tmp,url):
     assert not page.evaluate('payrollReadyForOutput(false)')
     page.evaluate("runLeaveCloseCheck('2026-11',async()=>({pending:0,needsProof:0,approved:0,unknown:0}))")
     nav('workbench')
-    expect(next_step).to_have_text('查看正式輸出選項')
-    next_step.click()
+    expect(next_step).to_have_text('同步並封存本月')
     page.wait_for_function('!persistence.pending && !persistence.error')
+    expect(page.locator('#wbConfirmState')).to_contain_text('15／15 人已確認')
+    expect(page.locator('#wbOutputState')).to_contain_text('不必等待雲端封存')
+    page.locator('#wbOutputAction').click()
     with page.expect_download() as w: word.click()
     path=tmp/'synthetic.doc'
     w.value.save_as(path)

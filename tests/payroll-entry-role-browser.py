@@ -26,6 +26,11 @@ def check(browser, url, width):
             box = notice.bounding_box()
             assert box and box['x'] >= 0 and box['x'] + box['width'] <= width
         guidance('#storageSetup')
+        existing = page.get_by_role('region', name='接回百宏既有帳冊（建議）')
+        expect(existing).to_contain_text('若手上沒有備份，請先找主管')
+        expect(existing.get_by_role('button', name='匯入已確認的最新備份')).to_be_visible()
+        expect(page.get_by_role('region', name='只有從未建過帳冊，才從空白開始')).to_be_visible()
+        expect(page.get_by_role('button', name='匯出安全儲存原始紀錄')).to_be_hidden()
         page.get_by_role('button', name='建立全新空白資料').click()
         expect(page.locator('#storageSetup')).to_be_hidden()
         guidance('header.top')
