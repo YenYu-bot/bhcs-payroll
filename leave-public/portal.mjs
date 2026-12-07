@@ -439,13 +439,28 @@ export async function mountLeave(root,mode,integrate,settlement){
     });});
   }
   let refreshList=async()=>{},listMonth=null;
-  const unsubscribe=au.onAuthStateChanged(auth,async user=>{
+  // Keep authorization server-only. A timed-out read must never unlock the form
+  // later; only the current attempt can use its response.
+  const memberTimeoutCode='leave/member-check-timeout';
+  async function checkStaffMember(uid){
+    let timer;
+    try{
+      return await Promise.race([get(person(uid)),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(Object.assign(Error('查核逾時'),{code:memberTimeoutCode})),8000);
+      })]);
+    }finally{clearTimeout(timer);}
+  }
+  async function observeSession(user){
     const token=++epoch;rev++;
     if(closed)return;settlement?.invalidate();
     if(!user){member=null;showLogin();return;}
+    const started=loginRev;
+    const currentStaff=()=>alive(token)&&auth.currentUser===user&&started===loginRev;
+    if(mode==='staff')member=null;
     base();say('核對帳號權限…');
     try{
-      const p=await get(person(user.uid));if(!alive(token))return;
+      const p=await (mode==='staff'?checkStaffMember(user.uid):get(person(user.uid)));
+      if(mode==='staff'?!currentStaff():!alive(token))return;
       member=p.data();
       if(!p.exists()||member.active!==true||member.role!==mode||mode==='staff'&&(!member.employeeId||!member.label)){
         base();say('這個帳號沒有此入口的權限。');
@@ -610,7 +625,19 @@ export async function mountLeave(root,mode,integrate,settlement){
       try{await refreshList(token);if(alive(token))say('');}
       catch(e){if(alive(token))say(uiError(e));}
       finally{month.disabled=false;}
-    }catch(e){if(alive(token)){base();say(uiError(e));root.append(button('登出',()=>signOutAll(),true));}}
-  });
+    }catch(e){
+      if(mode==='staff'){
+        if(!currentStaff())return;
+        base();
+        const retryable=[memberTimeoutCode,'unavailable','deadline-exceeded'].includes(e?.code);
+        say(retryable?'目前無法完成權限查核。可重試，不必重新輸入帳號和密碼。':uiError(e));
+        if(retryable)root.append(button('重試權限查核',()=>{
+          if(currentStaff())void observeSession(user);
+        }));
+        root.append(button('登出',()=>signOutAll(),true));
+      }else if(alive(token)){base();say(uiError(e));root.append(button('登出',()=>signOutAll(),true));}
+    }
+  }
+  const unsubscribe=au.onAuthStateChanged(auth,observeSession);
   return ()=>{closed=true;epoch++;unsubscribe();objectsClear();root.replaceChildren();signOutAll().catch(()=>{});};
 }

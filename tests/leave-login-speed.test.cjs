@@ -20,7 +20,8 @@ class El {
  querySelectorAll(){return [];}
 }
 async function main(){
- let timer,authObserver,remoteDenied=false;
+ let timer,authObserver,remoteDenied=false,memberTimeout,holdMember=false;
+ const memberReads=[];
  const exchanges=[],refreshes=[],queries=[],waiting=[],writes=[];
  const old=!!process.env.LEAVE_TEST_PORTAL;
  const all=(e)=>[e,...e.children.flatMap(all)];
@@ -33,7 +34,7 @@ async function main(){
  const authUser={uid:'fake-user'};
  const context=vm.createContext({
    document:{createElement:()=>new El()},location:{origin:'https://bhcs-leave.web.app'},AbortSignal,
-   setTimeout:callback=>{timer=callback;return 1;},clearTimeout:()=>{},Date, Intl,
+   setTimeout:(callback,ms)=>{if(ms===8000){memberTimeout=callback;return 2;}timer=callback;return 1;},clearTimeout:()=>{},Date, Intl,
    fetch:async(url,{headers})=>{exchanges.push(headers.Authorization);return remoteDenied?{ok:false,status:401}:{ok:true,json:async()=>({until:Date.now()+600000,token:'fresh-leave-token'})};}
  });
  const stash={
@@ -53,7 +54,7 @@ async function main(){
  },
  'firebase-firestore.js':{
   getFirestore:a=>a,collection:(_a,route)=>route,doc:(_a,route)=>route,serverTimestamp(){},
-  async getDocFromServer(path){return {exists:()=>true,data:()=>path==='logins'?{authEmail:'synthetic@bhcs.local'}:person};},
+  async getDocFromServer(path){if(path==='leaveMembers'&&holdMember)return new Promise((resolve,reject)=>memberReads.push({resolve,reject}));return {exists:()=>true,data:()=>path==='logins'?{authEmail:'synthetic@bhcs.local'}:person};},
   query(_requests,...query){return query;},where(...parts){return parts;},orderBy(){},limit(){},async getDocsFromServer(query){queries.push(query);return old?{docs:[],empty:true,size:0}:new Promise((resolve,reject)=>waiting.push({resolve,reject}));}
  }
  };
@@ -121,6 +122,38 @@ async function main(){
   newLogin.children[1].children[0].value='synthetic-test';
   await newLogin.listeners.submit({preventDefault(){}});
   assert.ok(readable().some(s=>s.includes('帳號未開通請假')),'401 hint survives clearing the partial login');
+  remoteDenied=false;holdMember=true;
+  const loginAgain=root.children[1];
+  loginAgain.children[0].children[0].value='staff-test';
+  loginAgain.children[1].children[0].value='synthetic-test';
+  void loginAgain.listeners.submit({preventDefault(){}});
+  await until(()=>memberReads.length===1);
+  memberTimeout();
+  await until(()=>readable().includes('重試權限查核'));
+  assert.ok(!all(root).some(el=>el.id==='leave-apply'));
+  const exchangeCount=exchanges.length;
+  const retry=all(root).find(el=>el.textContent==='重試權限查核');
+  retry.listeners.click();
+  await until(()=>memberReads.length===2);
+  memberReads[0].resolve({exists:()=>true,data:()=>person});
+  await delay(15);
+  assert.ok(!all(root).some(el=>el.id==='leave-apply'),'timed-out permission result cannot open the form');
+  memberReads[1].resolve({exists:()=>true,data:()=>person});
+  await until(()=>all(root).some(el=>el.id==='leave-apply'));
+  assert.equal(exchanges.length,exchangeCount,'retry does not repeat password sign-in or token exchange');
+  holdMember=true;
+  void authObserver(authUser);
+  await until(()=>memberReads.length===3);
+  memberTimeout();
+  await until(()=>readable().includes('重試權限查核'));
+  all(root).find(el=>el.textContent==='重試權限查核').listeners.click();
+  await until(()=>memberReads.length===4);
+  memberReads[3].resolve({exists:()=>true,data:()=>({...person,active:false})});
+  await until(()=>readable().includes('這個帳號沒有此入口的權限。'));
+  memberReads[2].resolve({exists:()=>true,data:()=>person});
+  await delay(15);
+  assert.ok(!all(root).some(el=>el.id==='leave-apply'),'disabled employee and late success remain blocked');
+
  }
 
  console.log('PASS '+(old?'baseline: one forced refresh on first login':'candidate: no extra forced refresh on first login')+'; renewal still forces refresh and signs out when denied. Candidate also covers pending/failed history, nonblocking submit and out-of-order reads.');
