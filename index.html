@@ -1170,7 +1170,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 
 <script src="payroll-reports/annual-attendance.js"></script>
-<script src="payroll-reports/history.js?v=company-cost-1"></script>
+<script src="payroll-reports/history.js?v=company-cost-2"></script>
 <script src="payroll-reports/employer-premiums.js"></script>
 <script src="payroll-reports/insurance-history.js"></script>
 <script src="payroll-reports/premium-carry.js"></script>
@@ -5797,11 +5797,13 @@ function renderHistoryLookup(){
   const years=[...new Set([...months,...historyAnnualArchives.keys()].map(x=>x.slice(0,4)))].sort().reverse();
   historicalOptions($('payCostYear'),years.map(y=>[y,y]),'沒有已確認年度');
   const year=$('payCostYear').value,report=H.annual(state,year,historyAnnualArchives);
-  const company=H.companyCost(state,year,report);
-  historicalOptions($('payCompanyMonth'),[['','年度已確認月份'],...(company?.months||[]).map(m=>[m.ym,m.ym])]);
+  const expectedByMonth=new Map(Object.entries(state.months||{}).filter(([ym,m])=>
+    H.monthKey(ym)&&ym.slice(0,4)===year&&Object.keys(m||{}).length).map(([ym])=>[ym,payrollMonthRoster(ym).map(x=>x.e.id)]));
+  const company=H.companyCost(state,year,report,'',expectedByMonth);
+  historicalOptions($('payCompanyMonth'),[['','年度已載入月份'],...(company?.months||[]).map(m=>[m.ym,m.ym])]);
   $('payCompanyMonth').disabled=!company?.months.length;
   const scope=$('payCompanyMonth').value;
-  renderCompanyCost(scope?H.companyCost(state,year,report,scope):company,scope||year);
+  renderCompanyCost(scope?H.companyCost(state,year,report,scope,expectedByMonth):company,scope||year);
   historicalOptions($('payCostPerson'),report.map(x=>[x.id,x.name]));
   renderHistoryCost(report.find(x=>x.id===$('payCostPerson').value));
 }
@@ -5816,18 +5818,27 @@ function renderCompanyCost(r,scope){
     ['雇主勞退',r.pensionCount?r.pension:null,r.count-r.pensionCount?'缺 '+(r.count-r.pensionCount)+' 筆':'已記錄 '+r.pensionCount+' 筆'],
     ['雇主保費',r.actual+r.estimated?r.actualTotal+r.estimatedTotal:null,
       '帳單 '+(r.actual?money(r.actualTotal):'未記錄')+'｜試算 '+(r.estimated?money(r.estimatedTotal):'未記錄')]];
-  const gaps=[r.drafts?'未納入 '+r.drafts+' 筆未確認或不完整的薪資':null,r.missing?'另有 '+r.missing+' 筆保費待核對':null].filter(Boolean);
-  host.innerHTML='<div class="company-cost-total"><div><span>'+esc(r.status==='missing'?'已知人事成本小計':'全部人事成本')+'</span>'+
-    '<strong>'+esc(r.cost==null?'尚未有金額':money(r.cost))+'</strong><small>'+esc(period)+'｜'+r.people+' 人、'+r.count+' 筆已確認薪資'+
+  const gaps=[r.drafts?'有 '+r.drafts+' 筆尚未建立、未確認或不完整的薪資未納入':null,r.missing?'另有 '+r.missing+' 筆保費待核對':null].filter(Boolean);
+  const title=r.status==='missing'||r.drafts?'已知人事成本小計':
+    !r.rosterKnown||scope.length===4&&r.coverage<12?'已載入人事成本':'全部人事成本';
+  const coverage=r.rosterKnown?(scope.length===4?'｜已確認 '+r.count+'／'+(r.count+r.drafts)+' 筆應計薪資':'｜依月結名單已確認 '+r.count+'／'+(r.count+r.drafts)+' 人'):'｜只計已載入資料，名單完整性未核對';
+  host.innerHTML='<div class="company-cost-total"><div><span>'+esc(title)+'</span>'+
+    '<strong>'+esc(r.cost==null?'尚未有金額':money(r.cost))+'</strong><small>'+esc(period)+'｜'+r.people+' 人、'+r.count+' 筆已確認薪資'+esc(coverage)+
     (r.archive?'（含封存 '+r.archive+' 筆）':'')+'</small></div><span class="history-status" data-tone="'+tone[r.status]+'">'+badge[r.status]+'</span></div>'+
     '<div class="history-metrics">'+metrics.map(([k,v,h])=>'<div class="history-metric"><span>'+esc(k)+'</span><strong>'+esc(money(v))+'</strong><small>'+esc(h)+'</small></div>').join('')+'</div>'+
     (gaps.length?'<p>'+esc(gaps.join('；'))+'。缺項不視為零。</p>':'')+
-    (r.next?'<p><button type="button" class="btn primary sm" data-company-review>前往核對 '+esc(r.next.ym)+' 保費</button></p>':'')+
+    (r.pendingMonth?'<p><button type="button" class="btn primary sm" data-company-payroll>前往 '+esc(r.pendingMonth)+' 月結工作台</button></p>':
+      r.next?'<p><button type="button" class="btn primary sm" data-company-review>前往核對 '+esc(r.next.ym)+' 保費</button></p>':'')+
     (r.months.length>1?'<details class="company-cost-details"><summary>查看各月成本與狀態</summary><ul>'+r.months.map(m=>
       '<li><button type="button" class="btn ghost sm" data-company-month="'+esc(m.ym)+'">'+esc(m.ym)+'</button><strong>'+esc(money(m.cost))+'</strong>'+
       '<span class="history-status" data-tone="'+tone[m.status]+'">'+badge[m.status]+'</span></li>').join('')+'</ul></details>':'');
   host.onclick=event=>{
     if(!payrollOutputSessionReady())return;
+    if(event.target.closest('[data-company-payroll]')&&r.pendingMonth){
+      const [y,m]=r.pendingMonth.split('-').map(Number);
+      $('pYear').value=y;$('pMonth').value=m;setPayDateDefault();alignArchiveMonthPicker();
+      workbenchOrigin=null;$('stepNav').querySelector('[data-v="workbench"]').click();return;
+    }
     if(event.target.closest('[data-company-review]')&&r.next){openPremiumFor(r.next.ym,r.next.id);return;}
     const byMonth=event.target.closest('[data-company-month]');
     if(byMonth){$('payCompanyMonth').value=byMonth.dataset.companyMonth;renderHistoryLookup();$('payCompanyMonth').focus();}

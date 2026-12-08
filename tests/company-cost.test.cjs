@@ -32,3 +32,13 @@ const stale={months:{'2026-11':{a:{...row(20000,1200,premium('estimate',1100)),e
 assert.equal(H.companyCost(stale,'2026',H.annual(stale,'2026')).cost,21200);
 assert.equal(H.companyCost(stale,'2026',H.annual(stale,'2026')).missing,1);
 console.log('PASS company cost: gross, archive deduplication, month filter, drafts, missing and stale premiums');
+const coveredState={months:{'2026-11':{a:row(36000,2160,premium('actual',4574))}}};
+const expected=new Map([['2026-11',['a','b']]]);
+const missing=H.companyCost(coveredState,'2026',H.annual(coveredState,'2026'),'2026-11',expected);
+assert.deepEqual([missing.cost,missing.count,missing.drafts,missing.status,missing.pendingMonth,missing.rosterKnown],[42734,1,1,'missing','2026-11',true]);
+const withOld=new Map([['2026-11',H.archivedSummary({people:[{id:'b',record:row(34000,2040,premium('actual',4000))}]})]]);
+const both=H.companyCost(coveredState,'2026',H.annual(coveredState,'2026',withOld),'2026-11',expected);
+assert.deepEqual([both.count,both.drafts,both.status,both.pendingMonth],[2,0,'actual',null]);
+const archiveOnly=H.companyCost({},'2026',H.annual({},'2026',withOld),'2026-11');
+assert.equal(archiveOnly.rosterKnown,false);
+console.log('PASS uncreated payroll, approved archive coverage, and archive-only scope');
