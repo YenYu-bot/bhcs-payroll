@@ -31,3 +31,13 @@
 .lv-summary,.lv-empty{color:#47656d}
 .lv-record[data-status="needsProof"] .lv-status{color:#824710}
 @media(max-width:520px){.lv-two{grid-template-columns:1fr}.leave-portal form{gap:12px}}
+
+/* Keep the outcome with the submit control, not in the page-wide status. */
+.lv-submit-area{display:grid;gap:10px}
+.lv-submit-feedback:not([data-state]){position:absolute}
+.lv-submit-feedback[data-state]{padding:10px 12px;border:1px solid #789396;border-left-width:4px;border-radius:8px;background:#edf5f7;overflow-wrap:anywhere}
+.lv-submit-feedback[data-state="success"]{color:#19482d;background:#e9f7ee;border-color:#3c8255}
+.lv-submit-feedback[data-state="error"]{color:#7d292a;background:#fff1f0;border-color:#b55450}
+.lv-submit-feedback:is([data-state="uncertain"],[data-state="duplicate"],[data-state="notice"]){color:#694212;background:#fff5df;border-color:#a47227}
+.leave-portal .lv-submit-feedback p{margin:3px 0 0}
+.lv-submit-feedback a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:700;text-underline-offset:.22em}

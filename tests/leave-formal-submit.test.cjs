@@ -24,7 +24,10 @@ test('staff client submits only dates/type/times/photo and reports ambiguous res
  await assert.rejects(submit(async()=>({status:409})),/這一天已有申請，請查看進度/);
  await assert.rejects(submit(async()=>({status:403})),/重新登入/);
  await assert.rejects(submit(async()=>({status:400})),/請確認請假日期/);
- await assert.rejects(submit(async()=>({status:201,json:async()=>({count:1})})),/未能確認/);
+ for(const response of [{status:201,json:async()=>({count:1})},{status:201,json:async()=>null},
+  {status:201,json:async()=>{throw new SyntaxError('invalid response');}},{status:503}]){
+  await assert.rejects(submit(async()=>response),{code:'leave/unknown-result'});
+ }
  await assert.rejects(submit(async()=>{throw Error('network');}),/未能確認/);
 });
 test('formal endpoint checks allowed origin, method and authentication before any write',async()=>{

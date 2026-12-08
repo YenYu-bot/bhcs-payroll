@@ -127,13 +127,27 @@ export async function mountLeave(root,mode,integrate,settlement){
   const uiError=(e)=>e?.code==='permission-denied'?'權限或假單狀態已變更，請重新整理。':e?.code?.startsWith('auth/')?'登入未完成，請用已開通的 Google 帳號再試一次。':!e?.code&&e?.message?e.message:'連線或儲存未完成，請再試一次。';
   let note,staffLoginMessage='';
   const say=(s)=>{if(note&&note.isConnected)note.textContent=s;};
-  const action=async(fn)=>{
+  const action=async(fn,submission)=>{
     if(busy||closed)return;
-    const token=epoch;busy=true;say('處理中…');
-    for(const b of root.querySelectorAll('button, [data-leave-month]'))b.disabled=true;
-    try{const msg=await fn(token);if(alive(token))say(msg||'已完成。');}
-    catch(e){if(alive(token))say(uiError(e));}
-    finally{busy=false;if(!closed)for(const b of root.querySelectorAll('button, [data-leave-month]'))b.disabled=false;}
+    const token=epoch;busy=true;
+    const controls=Array.from(new Set([...root.querySelectorAll('button, [data-leave-month]'),
+      ...(submission?.fields??[])])).filter(b=>!b.disabled);
+    for(const b of controls)b.disabled=true;
+    if(submission)submission.show('pending','正在送出假單…','請稍候，不必再按一次。');
+    else say('處理中…');
+    try{
+      const msg=await fn(token);
+      if(alive(token)){
+        if(submission)submission.show(msg.state,msg.title,msg.detail,msg.dates);
+        else say(msg||'已完成。');
+      }
+    }catch(e){
+      if(alive(token)){
+        if(submission)submission.error(e);else say(uiError(e));
+      }
+    }finally{
+      busy=false;for(const b of controls)b.disabled=false;
+    }
   };
   const requests=fs.collection(db,'leaveRequests');
   const person=(id)=>fs.doc(db,'leaveMembers',id);
@@ -385,35 +399,71 @@ export async function mountLeave(root,mode,integrate,settlement){
     const file=online?photoFields(attach):{file:()=>null,clear:()=>{}};
     if(!online)f.append(make('p','如需請假證明，請至櫃台核對；此入口暫不收照片。'));
     attach.append(make('p',member.formalPayroll===true?'只提供核對假別所需的證明，請先遮住無關的身分證號、病歷內容及他人資料。':'請用空白紙試拍，不要上傳真實證明。'));
-    const send=make('button','送出假單');send.type='submit';f.append(send);
+    const submitArea=make('div');submitArea.className='lv-submit-area';
+    const feedback=make('div');feedback.className='lv-submit-feedback';
+    const announcement=make('div');announcement.setAttribute('role','status');announcement.setAttribute('aria-atomic','true');
+    const history=make('a','查看我的申請進度');history.href='#leave-records';history.hidden=true;
+    feedback.append(announcement,history);
+    const send=make('button','送出假單');send.type='submit';submitArea.append(feedback,send);f.append(submitArea);
+    let attemptDates=[];
+    const show=(state,title,detail,dates=[])=>{
+      feedback.setAttribute('data-state',state);
+      announcement.replaceChildren(make('strong',title),make('p',detail));
+      history.hidden=!['success','uncertain','duplicate'].includes(state);
+      history.onclick=()=>{
+        const months=[...new Set(dates.map(day=>day.slice(0,7)))];
+        if(months.length===1&&listMonth&&listMonth.value!==months[0]){
+          listMonth.value=months[0];
+          listMonth.dispatchEvent(new Event('change'));
+        }
+      };
+      send.textContent=state==='pending'?'送出中…':'送出假單';
+    };
+    f.addEventListener('invalid',event=>{
+      const input=event.target;
+      const fieldName=input.labels?.[0]?.textContent;
+      show('error','假單尚未送出',input===start||input===end?'請填寫有效的開始時間和結束時間。':
+        fieldName?'請檢查「'+fieldName+'」再送出。':'請檢查表單中標示的欄位。');
+    },true);
+    const submission={
+      get fields(){return [...f.querySelectorAll('input, select')];},
+      show,error(e){
+        const code=e?.code;
+        const state=code==='leave/unknown-result'?'uncertain':code==='leave/duplicate'?'duplicate':'error';
+        const title=state==='uncertain'?'尚未確認是否送出':state==='duplicate'?'已有同日假單':'假單尚未送出';
+        show(state,title,code?.startsWith('auth/')?'請重新登入員工請假入口後，再確認申請進度。':
+          code?.startsWith('leave/')?e.message:uiError(e),attemptDates);
+      }
+    };
     let docIds=[], submittedJson='';
-    f.addEventListener('submit',event=>{event.preventDefault();action(async token=>{
+    f.addEventListener('submit',event=>{event.preventDefault();if(busy)return;attemptDates=[];void action(async token=>{
       const all=datesBetween(from.value,to.value||from.value);
       const chosen=all.length===1?all:checks.filter(x=>x.checked).map(x=>x.value);
       if(!chosen.length||chosen.some(x=>!all.includes(x)))throw Error('請勾選至少一個實際有排班的日期。');
+      attemptDates=chosen;
       const partial=mode.value==='part',m=partial?elapsedMinutes(start.value,end.value):0;
       const entries=chosen.map(date=>({...(member.formalPayroll===true?{scope:'production',proofOnline:online,...(['empNo','journalName'].includes(member.payrollMatch)?{payrollMatch:member.payrollMatch}:{})}:{}),owner:user.uid,employeeId:member.employeeId,employeeLabel:member.label,date,type:type.value,minutes:m,start:partial?start.value:'',end:partial?end.value:'',status:'pending',proofRequired:false}));
       const payload=JSON.stringify(entries);
       const current=async docs=>Promise.all(docs.map(doc=>get(doc).catch(e=>{if(e.code==='permission-denied')return null;throw e;})));
       let existing=await current(docIds);
       if(docIds.length&&submittedJson!==payload){
-        if(existing.some(d=>d?.exists()))throw Error('前一次假單可能已送出，請先重新整理確認。');
+        if(existing.some(d=>d?.exists()))throw Object.assign(Error('前一次假單可能已送出，請先查看申請進度。'),{code:'leave/unknown-result'});
         docIds=[];existing=[];
       }
-      if(existing.some(d=>d?.exists())&&!existing.every(d=>d?.exists()))throw Error('請先重新整理確認已送出的假單。');
+      if(existing.some(d=>d?.exists())&&!existing.every(d=>d?.exists()))throw Object.assign(Error('請先查看申請進度，確認哪些日期已送出。'),{code:'leave/unknown-result'});
       if(!existing.length||!existing.every(d=>d?.exists())){
         let occupied;
         try{occupied=cfg.checkDateOccupancy===true?await checkDates(user,chosen):[];}catch(e){
           if(!alive(token))return;
           // An outage in a staffing advisory must never block filing leave.
           const missing='無法核對同日請假狀態，請至櫃台登記冊確認。';
-          if(ackKey!==payload+'unavailable'){warns.textContent=missing;ackKey=payload+'unavailable';return '確認後，可再按一次送出假單。';}
+          if(ackKey!==payload+'unavailable'){warns.textContent=missing;ackKey=payload+'unavailable';return {state:'notice',title:'假單尚未送出',detail:missing+' 確認後，可再按一次送出假單。'};}
         }
         if(!alive(token))return;
         if(occupied?.length){
           const key=payload+occupied.join(',');
           warns.textContent=occupied.join('、')+'：'+occupiedMessage;
-          if(ackKey!==key){ackKey=key;return '確認後，可再按一次送出，交由主管協調。';}
+          if(ackKey!==key){ackKey=key;return {state:'notice',title:'假單尚未送出',detail:warns.textContent+' 確認後，可再按一次送出，交由主管協調。'};}
         }else if(occupied){warns.textContent='';}
         const bytes=file.file()?await jpeg(file.file()):null;
         if(!alive(token))return;
@@ -427,7 +477,8 @@ export async function mountLeave(root,mode,integrate,settlement){
             batch.set(doc,{...entries[i],createdAt:sent()});
             if(bytes)batch.set(proof(doc.id),{jpeg:fs.Bytes.fromUint8Array(bytes),createdAt:sent()});
           }
-          await batch.commit();
+          try{await batch.commit();}
+          catch{throw Object.assign(Error('請先查看申請進度，再決定是否重送。'),{code:'leave/unknown-result'});}
         }
       }
       docIds=[];submittedJson='';
@@ -435,8 +486,9 @@ export async function mountLeave(root,mode,integrate,settlement){
       // History is independent of the confirmed submission, even if refreshing it fails.
       if(alive(token))void refreshList(token).catch(()=>{});
       const otherMonths=[...new Set(chosen.map(date=>date.slice(0,7)))].filter(ym=>ym!==listMonth?.value);
-      return '已送出 '+chosen.length+' 天的假單，等待主管核對。'+(otherMonths.length?' 要查看 '+otherMonths.join('、')+' 的假單，請手動切換「請假月份」。':'');
-    });});
+      return {state:'success',title:'假單已送出，等待主管核對',dates:chosen,
+        detail:'已送出 '+chosen.length+' 天的假單：'+chosen.join('、')+'。'+(otherMonths.length&&new Set(chosen.map(date=>date.slice(0,7))).size>1?' 可切換「請假月份」，查看其他月份的紀錄。':'')};
+    },submission);});
   }
   let refreshList=async()=>{},listMonth=null;
   // Keep authorization server-only. A timed-out read must never unlock the form
