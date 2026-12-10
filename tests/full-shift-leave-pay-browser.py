@@ -43,6 +43,8 @@ def check(browser,url,width):
         expect(slip.locator('.slip-att')).to_contain_text('1 天（6 小時 30 分鐘）')
         expect(slip.locator('.slip-att')).to_contain_text('另生理假 1 天（6 小時 30 分鐘）')
         page.reload();page.evaluate('async()=>{await storageReady}')
+        # 重新載入後計薪月份會回到今天所在月份；固定回測試月份，結果才不隨執行日期改變。
+        page.evaluate("()=>{$('pYear').value='2026';$('pMonth').value='11';renderActive();}")
         page.locator('#stepNav [data-v=slip]').click()
         expect(slip.locator('input[data-lb="生理假扣薪"]')).to_have_value('583')
         print(f'PASS {width}px from manager leave registration to real slip: full-shift personal 1166, menstrual 583, partial sick 318, actual 390 minutes, persistence')
