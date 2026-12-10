@@ -82,6 +82,22 @@ function buildReport(source,year){
 const formatNumber=n=>Number(Number(n).toFixed(2)).toLocaleString('zh-TW');
 const duration=m=>Math.abs(m)>=60?formatNumber(Math.trunc(m/60))+' 小時'+(m%60>0.00001?' '+formatNumber(m%60)+' 分':''):formatNumber(m)+' 分';
 const leaveText=g=>[g.days?formatNumber(g.days)+' 天':'',g.min?duration(g.min):''].filter(Boolean).join('＋')+(g.undated?'（部分日期未記錄）':'');
+const csvCell=x=>{let t=String(x??'');if(/^[=+\-@\t\r]/.test(t))t="'"+t;return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+/* 全員 × 假別：與個人年度統計同一份 buildReport 結果，不另外計算。 */
+function leaveSummary(people){
+  const used=new Set(people.flatMap(p=>p.leave.map(g=>g.type)));
+  const types=Object.keys(TYPES).filter(t=>used.has(t));
+  const months=[...new Set(people.flatMap(p=>p.months.map(m=>m.ym)))].sort();
+  const rows=people.map(p=>({id:p.id,name:p.name,months:p.months.length,leaveMonths:p.leaveMonths,
+    cells:Object.fromEntries(p.leave.map(g=>[g.type,g])),late:p.lateMonths?p.total.late:null,early:p.lateMonths?p.total.early:null,balance:p.balance}));
+  return {types,months,rows};
+}
+const leaveAmount=g=>g?g.days*8*60+g.min:0;
+function leaveSummaryCsv(summary,year){
+  const head=['年度','員工','已確認月數',...summary.types.flatMap(t=>[TYPES[t]+'（天）',TYPES[t]+'（分鐘）']),'平日遲到（分鐘）','平日早退（分鐘）','最近確認特休餘額（天）'];
+  const lines=summary.rows.map(r=>[year,r.name,r.months,...summary.types.flatMap(t=>[r.cells[t]?.days??0,r.cells[t]?Number(r.cells[t].min.toFixed(2)):0]),r.late??'未記錄',r.early??'未記錄',r.balance??'未記錄']);
+  return '\ufeff'+[head,...lines].map(a=>a.map(csvCell).join(',')).join('\r\n')+'\r\n';
+}
 function mount(container,year,source){
   if(!container)return;
   const selection=container.querySelector('select')?.value;
@@ -98,9 +114,47 @@ function mount(container,year,source){
     const i=(seen.get(p.name)||0)+1;seen.set(p.name,i);
     const o=make('option',p.name+(duplicates.get(p.name)>1?'（同名 '+i+'）':''));o.value=p.id;select.append(o);
   }
-  caption.append(select);container.append(caption,out);
-  if(people.some(p=>p.id===selection))select.value=selection;
   function txt(parent,tag,text){const node=make(tag,text);parent.append(node);return node;}
+  const summary=leaveSummary(people),board=make('section'),filter=make('select'),download=make('button','下載總表 CSV'),tableHost=make('div');
+  const previousFilter=container.dataset.leaveFilter||'';
+  board.className='annual-leave-board';board.setAttribute('aria-label','全員假別總表');
+  txt(board,'h4',year+' 年全員假別總表');
+  txt(board,'p','計入已確認月份：'+summary.months.map(m=>Number(m.slice(5))+' 月').join('、')+'。未確認的月份不計入；整天假以天計，其餘以實際時間計。');
+  const bar=txt(board,'p'),filterLabel=make('label','假別 ');
+  filter.setAttribute('aria-label','篩選假別');
+  for(const [value,label] of [['','全部假別'],...summary.types.map(t=>[t,TYPES[t]])]){const o=make('option',label);o.value=value;filter.append(o);}
+  if(summary.types.includes(previousFilter))filter.value=previousFilter;
+  download.type='button';download.className='btn ghost sm';download.style.marginLeft='8px';
+  filterLabel.append(filter);bar.append(filterLabel,download);board.append(tableHost);
+  function renderBoard(){
+    container.dataset.leaveFilter=filter.value;tableHost.replaceChildren();
+    const types=filter.value?[filter.value]:summary.types;
+    let rows=summary.rows;
+    if(filter.value)rows=rows.filter(r=>r.cells[filter.value]).sort((a,b)=>leaveAmount(b.cells[filter.value])-leaveAmount(a.cells[filter.value]));
+    if(!summary.types.length){txt(tableHost,'p','本年度已確認月份沒有請假紀錄。');return;}
+    if(!rows.length){txt(tableHost,'p','沒有人請'+TYPES[filter.value]+'。');return;}
+    const wrap=txt(tableHost,'div'),table=txt(wrap,'table'),head=txt(txt(table,'thead'),'tr'),body=txt(table,'tbody');
+    wrap.className='tbl-wrap';table.className='data';
+    for(const h of ['員工','已確認月數',...types.map(t=>TYPES[t]),...(filter.value?[]:['平日遲到','平日早退'])])txt(head,'th',h);
+    for(const r of rows){
+      const tr=txt(body,'tr'),name=txt(txt(tr,'td'),'button',r.name);
+      name.type='button';name.className='btn ghost tiny';name.title='查看 '+r.name+' 的逐月明細';
+      name.onclick=()=>{select.value=r.id;select.onchange();caption.scrollIntoView?.({block:'nearest'});};
+      txt(tr,'td',r.months+(r.leaveMonths<r.months?'（'+(r.months-r.leaveMonths)+' 個月無請假明細）':''));
+      for(const t of types)txt(tr,'td',r.cells[t]?leaveText(r.cells[t]):'—');
+      if(!filter.value){txt(tr,'td',r.late==null?'未記錄':duration(r.late));txt(tr,'td',r.early==null?'未記錄':duration(r.early));}
+    }
+  }
+  filter.onchange=renderBoard;
+  download.onclick=()=>{
+    const view=d.defaultView,link=make('a');
+    link.href=view.URL.createObjectURL(new view.Blob([leaveSummaryCsv(summary,year)],{type:'text/csv;charset=utf-8'}));
+    link.download='百宏_'+year+'_全員假別總表.csv';d.body.append(link);link.click();link.remove();
+    view.setTimeout(()=>view.URL.revokeObjectURL(link.href),1000);
+  };
+  caption.append(select);container.append(board,make('h4','個人年度明細'),caption,out);
+  if(people.some(p=>p.id===selection))select.value=selection;
+  renderBoard();
   function lateText(q){
     return '平日遲到 '+duration(q.late)+'（'+q.lateDays+' 天）、早退 '+duration(q.early)+'（'+q.earlyDays+' 天）'+
       (q.undated?'；有缺日期，天數僅計有日期項目':'')+(q.unknown?'；另有 '+duration(q.unknown)+' 未拆分':'')+
@@ -133,6 +187,6 @@ function mount(container,year,source){
   select.onchange=()=>render(people.find(p=>p.id===select.value)||people[0],false);
   render(people.find(p=>p.id===select.value)||people[0],true);
 }
-const api={buildReport,mount};
+const api={buildReport,mount,leaveSummary,leaveSummaryCsv};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BhcsAnnualAttendance=api;
 })(typeof window==='undefined'?globalThis:window);

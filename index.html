@@ -154,6 +154,13 @@ table.data{border-collapse:collapse;width:100%;font-size:13.5px;min-width:820px}
 table.data th,table.data td{padding:9px 11px;text-align:right;border-bottom:1px solid var(--line)}
 table.data th{background:var(--panel);color:var(--ink-soft);font-weight:700;font-size:12px;letter-spacing:.3px;text-align:right}
 table.data th:first-child,table.data td:first-child{text-align:left}
+#attTable th:first-child,#attTable td:first-child,#attTable .btn,#attTable .pill{white-space:nowrap}
+#attTable td:first-child .pill{margin-left:4px}
+#attTable td.editable input{width:58px}#attTable th,#attTable td{padding-left:7px;padding-right:7px}
+#attTable th:first-child,#attTable td:first-child{position:sticky;left:0;z-index:1;background:var(--paper)}
+#attTable th:first-child{background:var(--panel)}
+.history-part{margin:18px 0 6px;font-size:14px}
+.annual-leave-board{margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid var(--line)}
 table.data tr:last-child td{border-bottom:none}
 table.data td.num,table.data th.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 table.data input{width:80px;font-family:var(--mono);font-size:13px;padding:5px 7px;border:1px solid var(--line-strong);border-radius:6px;text-align:right}
@@ -717,6 +724,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <div class="toolbar" style="margin-bottom:10px"><h3 style="margin:0;font-size:15px">異動紀錄</h3><div class="spacer"></div>
       <input id="logFilter" placeholder="篩選：月份、姓名、動作…" style="padding:7px 10px;border:1px solid var(--line-strong);border-radius:7px;font-size:13px;width:220px"></div>
     <div class="tbl-wrap"><table class="data" style="min-width:720px"><thead><tr><th>時間</th><th>月份</th><th>員工</th><th>動作</th><th style="text-align:left">內容</th></tr></thead><tbody id="logBody"></tbody></table></div>
+    <p style="margin:10px 0 0"><button type="button" id="logMore" class="btn ghost sm" hidden onclick="logShowAll=true;renderHistory()">顯示更多</button></p>
   </div>
   </div>
   <div id="historyPremiumPanel" data-history-panel="premiums" hidden>
@@ -5262,14 +5270,16 @@ function renderHistory(){
   const months=Object.keys(state.months).filter(k=>k.startsWith(cur)).sort().reverse();
   $('histBody').innerHTML=months.length?months.map(ym=>{const M=state.months[ym];let g=0,d=0,n=0,er=0,conf=0;const rows=[];
     state.employees.forEach(e=>{const r=M[e.id];if(!r)return;n++;if(r.confirmed&&r.snapshot){const s=r.snapshot;conf++;g+=s.gross;d+=s.totalDed;er+=s.pensionEr||0;
-      rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td class="num">${N(s.gross)}</td><td class="num">${N(s.totalDed)}</td><td class="num" style="font-weight:700">${N(s.net)}</td><td class="num">${N(s.pensionEr||0)}</td><td>${esc((r.confirmedAt||'').slice(0,16).replace('T',' '))}</td></tr>`);}
+      rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td class="num">${N(s.gross)}</td><td class="num">${N(s.totalDed)}</td><td class="num" style="font-weight:700">${N(s.net)}</td><td class="num">${N(s.pensionEr||0)}</td><td>${esc(historyTime(r.confirmedAt))}</td></tr>`);}
       else rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td colspan="5" style="color:var(--muted)">尚未確認</td></tr>`);});
     return `<tr style="background:var(--panel)"><td><b>${ym}</b>　<span class="pill ${conf===n&&n?'ok':'gold'}">已確認 ${conf}/${n}</span></td><td class="num"><b>${N(g)}</b></td><td class="num">${N(d)}</td><td class="num" style="color:var(--pos)"><b>${N(g-d)}</b></td><td class="num">${N(er)}</td>
       <td><button class="btn ghost tiny" onclick="gotoMonth('${ym}')">查看薪資單 ▸</button></td></tr>${rows.join('')}`;}).join('')
     :'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px">本年度尚無資料</td></tr>';
-  const f=$('logFilter').value.trim();const L=(state.log||[]).slice().reverse().filter(x=>!f||[x.ym,x.emp,x.action,x.detail].map(v=>String(v??'')).join(' ').includes(f)).slice(0,300);
-  $('logBody').innerHTML=L.length?L.map(x=>`<tr><td style="white-space:nowrap">${esc(typeof x.t==='string'&&x.t?x.t.slice(0,16).replace('T',' '):'時間未記錄')}</td><td>${esc(x.ym)}</td><td>${esc(x.emp)}</td><td>${esc(x.action)}</td><td style="text-align:left">${esc(x.detail)}</td></tr>`).join('')
-    :'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">尚無紀錄</td></tr>';}
+  const f=$('logFilter').value.trim();const L=(state.log||[]).slice().reverse().filter(x=>!f||[x.ym,x.emp,x.action,x.detail].map(v=>String(v??'')).join(' ').includes(f));const logTotal=L.length,logShown=f||logShowAll?300:30;L.length=Math.min(L.length,logShown);
+  $('logBody').innerHTML=L.length?L.map(x=>`<tr><td style="white-space:nowrap">${esc(typeof x.t==='string'&&x.t?historyTime(x.t):'時間未記錄')}</td><td>${esc(x.ym)}</td><td>${esc(x.emp)}</td><td>${esc(x.action)}</td><td style="text-align:left">${esc(x.detail)}</td></tr>`).join('')
+    :'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">尚無紀錄</td></tr>';
+  $('logMore').hidden=logTotal<=L.length;$('logMore').textContent=logTotal>300&&logShown===300?'只顯示最新 300 筆，共 '+logTotal+' 筆；請用篩選縮小範圍':'顯示更多（目前最新 '+L.length+' 筆，共 '+logTotal+' 筆）';$('logMore').disabled=logShown===300;}
+let logShowAll=false;
 function gotoMonth(ym){const [y,m]=ym.split('-').map(Number);$('pYear').value=y;$('pMonth').value=m;setPayDateDefault();alignArchiveMonthPicker();document.querySelector('.step[data-v="slip"]').click();}
 function exportYear(){const y=$('histYear').value;const recs=[];
   Object.keys(state.months).filter(k=>k.startsWith(y)).sort().forEach(ym=>state.employees.forEach(e=>{const r=state.months[ym][e.id];if(r&&r.confirmed&&r.snapshot)recs.push({ym,e,r,s:r.snapshot});}));
@@ -5382,24 +5392,40 @@ async function decodeMonthArchive(text,password){
   const key=await deriveKey(password,ub64(packet.salt));
   return validateMonthArchive(JSON.parse(await decStr(packet,key)));
 }
+function historyTime(t){
+  const d=typeof t==='string'&&t?new Date(t):null;
+  if(!d||!Number.isFinite(+d))return '未記錄';
+  const q=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(d).map(x=>[x.type,x.value]));
+  return q.year+'-'+q.month+'-'+q.day+' '+(q.hour==='24'?'00':q.hour)+':'+q.minute;
+}
 function historicalSlip(x){
   const cell=x=>'<td>'+esc(x)+'</td>';
   const r=x.record,s=r.snapshot,days=Array.isArray(r.days)?r.days.filter(d=>d&&typeof d==='object'):[];
   const abs=Object.entries(r.absChoice||{}).map(([date,q])=>[date,q?.type,q?.min??(Number.isFinite(q?.hours)?q.hours*60:'')]);
   const lateness=(Array.isArray(r.lateEvents)?r.lateEvents:[]).filter(Boolean).map(q=>[q.date,q.late,q.early]);
   const savedLeave=(Array.isArray(s.slipAttendance?.leave)?s.slipAttendance.leave:[]).filter(Boolean).map(q=>[q.date,Object.hasOwn(DST,q.type)?DST[q.type]:q.type,q.full?'1 天':Number.isFinite(q.h)?ldDurationText(q.h):'']);
-  const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[code,q?.d]);
-  const wages=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],N(q[1])])
-    .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],N(q[1])]));
-  const table=(labels,rows)=>rows.length?'<div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
-    rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>':'<p>這張薪資單沒有這項明細。</p>';
+  // 核對項目顯示當時存下的中文名稱與決定；舊資料缺名稱時不顯示內部代號。
+  const saved=new Map((Array.isArray(s.reviews)?s.reviews:[]).filter(q=>q&&typeof q.key==='string').map(q=>[q.key,q]));
+  const decision=(q,d)=>{const opt=Array.isArray(q?.opts)?q.opts.find(o=>Array.isArray(o)&&o[0]===d):null;return opt?String(opt[1]):d==='ok'?'已通過':d==='no'?'不採用':'已處理';};
+  const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[typeof saved.get(code)?.label==='string'&&saved.get(code).label?saved.get(code).label:'系統核算項目',decision(saved.get(code),q?.d)]);
+  const all=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],q[1]])
+    .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],q[1]]));
+  const wages=all.filter(q=>Number(q[2])!==0).map(q=>[q[0],q[1],N(q[2])]);
+  const none=[];
+  const table=(title,labels,rows)=>{
+    if(!rows.length){none.push(title);return '';}
+    return '<h5 class="history-part">'+esc(title)+'</h5><div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>';
+  };
+  const body=table('薪資項目',['性質','薪資項目','金額'],wages)+
+    (all.length>wages.length?'<p class="history-kicker">金額為 0 的 '+(all.length-wages.length)+' 個項目未列出。</p>':'')+
+    table('逐日出勤',['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
+    table('遲到早退',['日期','遲到分鐘','早退分鐘'],lateness)+table('請假',['請假日期','假別','時數／天數'],savedLeave)+table('缺勤核定',['日期','缺勤核定','分鐘'],abs)+
+    table('主管核對項目',['核對項目','結果'],reviews);
   return '<h4>'+esc(x.name||'姓名未記錄')+'｜實發 '+esc(N(s.net))+' 元</h4>'+
-    '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(r.confirmedAt||'未記錄')+'</p>'+
-    '<p>'+esc(payrollDatesLabel(payrollSlipDates(r,'')))+'</p>'+
-    table(['性質','薪資項目','金額'],wages)+
-    table(['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
-    table(['日期','遲到分鐘','早退分鐘'],lateness)+table(['請假日期','假別','時數／天數'],savedLeave)+table(['日期','缺勤核定','分鐘'],abs)+
-    table(['核對項目','結果'],reviews);
+    '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(historyTime(r.confirmedAt))+'</p>'+
+    '<p>'+esc(payrollDatesLabel(payrollSlipDates(r,'')))+'</p>'+body+
+    (none.length?'<p class="history-kicker">這張薪資單沒有紀錄：'+esc(none.join('、'))+'。</p>':'');
 }
 
 let cloudHistoryGeneration=0,cloudHistoryTimer,archiveListGeneration=0,cloudHistoryAsking=false;
