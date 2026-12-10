@@ -160,6 +160,7 @@ state = {
 - **密碼**：PBKDF2-SHA256 250k ＋ AES-GCM 256。本機與備份檔都加密；閒置 15 分鐘自動鎖定；忘記密碼無法復原。
 - **雲端（Firestore 只存密文）**：
   - collection `payroll`：`meta` 存 `{rev, salt, parts[], updatedBy, updatedAt}`；`core` 與各 `m_YYYY-MM` 存 `{ct, iv}`。
+  - 2026-12-10 起分片在加密前先壓縮：明文為 4 位元組 `BHZ1` 加 gzip 內容；舊的未壓縮分片（以 `{` 開頭的 JSON）仍可讀。文件形狀仍是 `{ct, iv}`，本機資料、薪資快照與月結封存格式不變。讀寫請一律走 `encCloudPart`／`decCloudPart`，不要直接用 `encStr`／`decStr` 處理雲端分片。瀏覽器沒有 `CompressionStream` 時照舊格式上傳。回歸測試：`tests/cloud-compress-browser.py`。
   - 上傳用 `runTransaction`：比對 `meta.rev` 與本機 `cloud.rev`，不同就判定為衝突，停止上傳並顯示橘色提示，由使用者選擇「載入雲端版本」或「以本機覆蓋雲端」。
   - `onSnapshot(meta)` 偵測其他電腦更新；修改後 2 秒 debounce 自動上傳；變更密碼時以新 salt 重傳全部資料。
 - **Firestore 規則**（使用者已發布，email 由使用者填）：

@@ -1173,7 +1173,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <!-- 雲端同步 -->
 <div class="overlay" id="cloudModal"><div class="modal" style="max-width:500px">
   <div class="modal-h"><h3>雲端同步</h3><button class="x" onclick="closeCloud()">×</button></div>
-  <div class="modal-b"><div id="cloudInfo" style="font-size:13.5px;line-height:1.9"></div>
+  <div class="modal-b"><div id="cloudInfo" style="font-size:13.5px;line-height:1.9"></div><div id="cloudLoad" role="status" style="font-size:13.5px;line-height:1.9"></div>
     <div class="note">資料在這台電腦先用<b>薪資密碼</b>加密才上傳，Firebase 上只有密文；登入的 Google 帳號須列在 Firestore 規則中。修改後約 2 秒自動上傳；其他電腦更新時會暫停上傳並提示，避免互相覆蓋。</div></div>
   <p id="cloudMonthArchiveStatus" role="status" aria-live="polite" style="padding:0 16px"></p>
   <div class="modal-f"><button class="btn danger" id="cloudOut" onclick="cloudSignOut()">登出</button><div style="flex:1"></div>
@@ -6347,11 +6347,55 @@ async function saveCloudMeta(){try{await commitValues({[CLOUD_META]:JSON.stringi
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36)+'.'+s.length;}
 // 拆分：core（員工、設定、紀錄）＋每月一份
 const CLOUD_PART_LIMIT=900000;
-// 估算每月分片加密後的大小（AES-GCM 加 16 位元組標籤後轉 base64），只供提示，不影響上傳判斷。
-function cloudMonthLoads(source=state){
-  const enc=new TextEncoder();
-  return Object.entries(source.months||{}).map(([ym,m])=>({ym,bytes:Math.ceil((enc.encode(JSON.stringify(m)).length+16)/3)*4+120}))
-    .sort((a,b)=>b.bytes-a.bytes||b.ym.localeCompare(a.ym));
+/* 雲端分片壓縮：只改「加密前的內容」，Firestore 文件仍是 {ct, iv}，本機資料、薪資快照與月結封存都不變。
+   壓縮內容以 4 個位元組 BHZ1 開頭；舊的未壓縮分片是以 { 開頭的 JSON，兩者不會混淆，讀取時兩種都接受。 */
+const CLOUD_PART_MAGIC=[66,72,90,49];
+async function cloudStreamBytes(bytes,stream){return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());}
+async function packCloudPart(str){
+  const raw=new TextEncoder().encode(str);
+  if(typeof CompressionStream!=='function')return raw;
+  const z=await cloudStreamBytes(raw,new CompressionStream('gzip'));
+  if(z.length+CLOUD_PART_MAGIC.length>=raw.length)return raw;
+  const out=new Uint8Array(CLOUD_PART_MAGIC.length+z.length);out.set(CLOUD_PART_MAGIC);out.set(z,CLOUD_PART_MAGIC.length);return out;
+}
+async function unpackCloudPart(bytes){
+  if(CLOUD_PART_MAGIC.every((v,i)=>bytes[i]===v)){
+    if(typeof DecompressionStream!=='function')throw new Error('這個瀏覽器無法讀取壓縮的雲端資料，請更新瀏覽器後再試；本機資料未變更');
+    bytes=await cloudStreamBytes(bytes.subarray(CLOUD_PART_MAGIC.length),new DecompressionStream('gzip'));
+  }
+  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+}
+async function encCloudPart(str,key){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,await packCloudPart(str)));
+  return {iv:b64(iv),ct:b64(ct)};
+}
+async function decCloudPart(p,key){
+  return unpackCloudPart(new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(p.iv)},key,ub64(p.ct))));
+}
+// 估算每月分片上傳時的大小（壓縮、加 16 位元組標籤、轉 base64），只供提示，不影響上傳判斷。
+const cloudLoadCache=new Map();
+async function cloudMonthLoads(source=state){
+  const rows=[];
+  for(const [ym,m] of Object.entries(source.months||{})){
+    const text=JSON.stringify(m),tag=hashStr(text);let hit=cloudLoadCache.get(ym);
+    if(!hit||hit.tag!==tag){hit={tag,bytes:Math.ceil(((await packCloudPart(text)).length+16)/3)*4+60};if(source===state)cloudLoadCache.set(ym,hit);}
+    rows.push({ym,bytes:hit.bytes});
+  }
+  return rows.sort((a,b)=>b.bytes-a.bytes||b.ym.localeCompare(a.ym));
+}
+let cloudLoadSequence=0;
+async function renderCloudLoad(){
+  const box=$('cloudLoad'),sequence=++cloudLoadSequence;
+  if(!box)return;
+  if(!cloud.user){box.textContent='';return;}
+  try{
+    const ym=curYM(),load=await cloudMonthLoads(),cur=load.find(x=>x.ym===ym),top=load[0];
+    if(sequence!==cloudLoadSequence)return;
+    const line=x=>esc(x.ym)+' 約 '+N(Math.max(1,Math.round(x.bytes/1000)))+' KB（上限 '+N(CLOUD_PART_LIMIT/1000)+' KB 的 '+Math.max(1,Math.round(x.bytes/CLOUD_PART_LIMIT*100))+'%）';
+    box.innerHTML=!top?'':'帳冊同步容量：'+(cur?line(cur):esc(ym)+' 尚無資料')+(top.ym!==cur?.ym?'；最大月份 '+line(top):'')+
+      (top.bytes>=CLOUD_PART_LIMIT*0.8?'<br><b style="color:#c0392b">'+esc(top.ym)+' 已接近單月同步上限。超過後該月無法上傳雲端，只會留在本機；請先匯出加密備份並通知系統維護者。</b>':'');
+  }catch{if(sequence===cloudLoadSequence)box.textContent='';}
 }
 function cloudParts(source=state){const p={core:JSON.stringify({version:source.version,settings:source.settings,employees:source.employees,log:source.log||[]})};
   Object.keys(source.months).forEach(ym=>{p['m_'+ym]=JSON.stringify(source.months[ym]);});return p;}
@@ -6478,7 +6522,7 @@ async function cloudPullLocked(meta,key,epoch,expected){validateMeta(meta);asser
   const encrypted=await cloudRequest(epoch,ticket=>cloud.fs.runTransaction(cloud.db,async tx=>{await checkCloudTicket(ticket);const m=await tx.get(dref('meta'));await checkCloudTicket(ticket);
     if(!m.exists()||metaVersion(m.data())!==metaVersion(meta))throw new Error('雲端版本已變更，請重新下載');
     const out={};for(const id of meta.parts){assertCloudTicket(ticket);const d=await tx.get(dref(id));await checkCloudTicket(ticket);if(!d.exists())throw new Error('雲端缺少分片 '+id+'，本機資料未變更');out[id]=d.data();}assertCloudTicket(ticket);return out;}));
-  const parts={};for(const id of meta.parts){const v=encrypted[id];if(!isRecord(v)||typeof v.iv!=='string'||typeof v.ct!=='string'||ub64(v.iv).length!==12||ub64(v.ct).length<16)throw new Error('雲端密文格式錯誤');parts[id]=await decStr(v,key);assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('帳號已變更，下載已取消');}
+  const parts={};for(const id of meta.parts){const v=encrypted[id];if(!isRecord(v)||typeof v.iv!=='string'||typeof v.ct!=='string'||ub64(v.iv).length!==12||ub64(v.ct).length<16)throw new Error('雲端密文格式錯誤');parts[id]=await decCloudPart(v,key);assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('帳號已變更，下載已取消');}
   const next=partsToState(parts);normalizeState(next);const salt=ub64(meta.salt);
   assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('已登出，下載已取消');if(JSON.stringify(state)!==expected)throw new Error('下載期間本機資料已變更，請重試');
   await persistReplacement(next,key,salt,epoch,expected,null);assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('帳號已變更，請重新確認本機資料');
@@ -6497,7 +6541,10 @@ async function cloudPushLocked(force,epoch,allowDifferentKey=false){if(!cloud.us
   const key=sec.key,salt=sec.salt,user=cloud.user,base=cloud.rev,saltB=b64(salt),source=JSON.parse(JSON.stringify(state)),P=cloudParts(source);
   try{validateState(source);try{await persistSnapshot(JSON.stringify(source),key,salt,epoch);savedOK();}catch(e){reportSaveError(e);throw e;}
     const changed=Object.keys(P).filter(k=>force||sec.pendingCloud||!cloud.baseline||P[k]!==cloud.baseline[k]);
-    const enc={};let bytes=0;for(const id of changed){enc[id]=await encStr(P[id],key,salt);const size=new TextEncoder().encode(JSON.stringify(enc[id])).length;
+    const enc={};let bytes=0;for(const id of changed){enc[id]=await encCloudPart(P[id],key);
+      // 上傳前先在本機解回來比對；有任何不一致就不上傳。
+      if(await decCloudPart(enc[id],key)!==P[id])throw new Error('分片 '+id+' 壓縮後核對不一致；已保留本機，未上傳');
+      const size=new TextEncoder().encode(JSON.stringify(enc[id])).length;
       if(size>CLOUD_PART_LIMIT)throw new Error('分片 '+id+' 超過安全上傳容量；已保留本機，請匯出備份後處理');bytes+=size;}
     if(bytes>8*1024*1024)throw new Error('本次上傳超過安全交易容量；已保留本機資料');
     assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('已登出，上傳已取消');
@@ -6542,10 +6589,7 @@ function renderCloud(){const on=!!cloud.user;
   if(needsCheck)$('cloudInfo').innerHTML+='<br><b>首次或中斷後核對：</b>'+(cloud.checkedMeta===undefined?'還沒讀取伺服器。':cloud.checkedMeta===null?'伺服器沒有可讀取的備份版本。':'伺服器有備份，版本 '+N(cloud.checkedMeta.rev)+'。')+'先匯出本機加密 JSON；核對不會上傳，下載會取代本機，覆蓋會取代雲端。';
   $('cloudIn').style.display=on?'none':'';$('cloudOut').style.display=on?'':'none';$('cloudSyncNow').style.display=on?'':'none';
   $('cloudSyncNow').textContent=needsCheck?'只核對雲端版本':'立即同步';
-  if(on){const load=cloudMonthLoads(),cur=load.find(x=>x.ym===curYM()),top=load[0];
-    const line=x=>esc(x.ym)+' 約 '+N(Math.round(x.bytes/1000))+' KB（上限 '+N(CLOUD_PART_LIMIT/1000)+' KB 的 '+Math.round(x.bytes/CLOUD_PART_LIMIT*100)+'%）';
-    if(top)$('cloudInfo').innerHTML+='<br>帳冊同步容量：'+(cur?line(cur):esc(curYM())+' 尚無資料')+(top.ym!==cur?.ym?'；最大月份 '+line(top):'');
-    if(top&&top.bytes>=CLOUD_PART_LIMIT*0.8)$('cloudInfo').innerHTML+='<br><b style="color:#c0392b">'+esc(top.ym)+' 已接近單月同步上限。超過後該月無法上傳雲端，只會留在本機；請先匯出加密備份並通知系統維護者。</b>';}
+  renderCloudLoad();
   if(on&&connectedMonthArchive&&!needsCheck)$('cloudInfo').innerHTML+='<br>計薪月份：'+esc(curYM())+'（全員確認後，立即同步會一併封存）';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
 
