@@ -80,6 +80,8 @@ def check(browser,url,width):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.reload()
         page.evaluate('async()=>{await storageReady}')
+        # 重新載入後計薪月份會回到今天所在月份；固定回測試月份，結果才不隨執行日期改變。
+        page.evaluate("()=>{$('pYear').value='2026';$('pMonth').value='11';renderActive();}")
         page.locator('#stepNav [data-v=slip]').click()
         expect(net).to_have_text('37,500')
         print(f'PASS {width}px: direct and bulk entry; bonus, deduction and invalid negative amount; updates draft; formal leave gate, lock and reload preserved')

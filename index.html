@@ -591,7 +591,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <span style="font-size:12.5px;color:var(--ink-soft)">缺勤轉請假：按實際分鐘，不進位</span>
       <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內出勤處理</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。休息日請假另列，不算作一般假別時數。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
-    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button> <button type="button" class="btn ghost tiny" onclick="openLeaveSummary()">全年假別總表</button></p>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button> <button type="button" class="btn ghost tiny" onclick="openLeaveSummary()">全年假別總表</button> <button type="button" class="btn ghost tiny" id="attRareToggle" aria-pressed="false" hidden onclick="attShowRare=!attShowRare;renderAtt()"></button></p>
     <div class="tbl-wrap">
       <table class="data" id="attTable">
         <thead><tr>
@@ -599,11 +599,11 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
           <th class="num">應出勤</th>
           <th class="num">加班(手動)</th>
           <th class="num">→加班費</th>
-          <th class="num">普通病假</th><th class="num" title="安胎休養或妊娠未滿3個月流產未請產假之病假；併入病假半薪額度，不扣全勤">不扣全勤病假</th>
+          <th class="num">普通病假</th><th class="num" data-att-col="protectedSick" title="安胎休養或妊娠未滿3個月流產未請產假之病假；併入病假半薪額度，不扣全勤">不扣全勤病假</th>
           <th class="num">生理假</th>
-          <th class="num">一般事假</th><th class="num" title="親自照顧家庭成員之事假，不給薪但不扣全勤；不同於性平法家庭照顧假">照顧家人事假</th>
-          <th class="num">家庭照顧</th>
-          <th class="num">婚喪公假</th>
+          <th class="num">一般事假</th><th class="num" data-att-col="carePersonal" title="親自照顧家庭成員之事假，不給薪但不扣全勤；不同於性平法家庭照顧假">照顧家人事假</th>
+          <th class="num" data-att-col="family">家庭照顧</th>
+          <th class="num" data-att-col="paidLeave">婚喪公假</th>
           <th class="num">特休</th>
           <th class="num">遲到早退</th>
           <th class="num">→處理</th>
@@ -3965,18 +3965,27 @@ function renderAttendanceLeaveDetail(){
   $('detAdd').innerHTML=`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'day')">查看出勤日曆</button>`+(type==='annual'?`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'annual')">手動特休明細</button>`:'');
   $('detSummary').textContent='此處僅顯示已登記的請假，不含尚未帶入考勤的假單；薪資仍以本月核算結果為準。';
 }
+const ATT_RARE=['protectedSick','carePersonal','family','paidLeave'];let attShowRare=false;
 function renderAtt(){absBtnText();
   $('attLeaveSyncStatus').textContent=attendanceLeaveSyncText(curYM());
   const body=$('attBody');
   if(!state.employees.length){body.innerHTML='<tr><td colspan="14" style="text-align:center;color:var(--muted);padding:24px">請先於步驟 1 建立員工</td></tr>';return;}
-  body.innerHTML=state.employees.map(e=>{
-    const m=mrec(e.id),a=m.att,c=compute(e),lock=m.confirmed,L=c.late,dis=lock?' disabled':'';
+  // 少用假別：本月沒有任何人登記時先收合，有資料的欄位一律顯示，避免漏看。
+  const prepared=state.employees.map(e=>{const m=mrec(e.id),c=compute(e);return {e,m,c,leaveRows:attendanceLeaveEntries(e,c,m,curYM())};});
+  const rareUsed=k=>prepared.some(x=>+x.m.att[k]>0||x.leaveRows.some(row=>row.type===k));
+  const hiddenCols=new Set(attShowRare?[]:ATT_RARE.filter(k=>!rareUsed(k)));
+  const collapsible=ATT_RARE.filter(k=>!rareUsed(k)).length,toggle=$('attRareToggle');
+  toggle.hidden=!collapsible;toggle.setAttribute('aria-pressed',String(attShowRare));
+  toggle.textContent=attShowRare?'收合本月沒用到的假別':'顯示其他假別（'+collapsible+' 欄，本月無人登記）';
+  for(const th of document.querySelectorAll('#attTable th[data-att-col]'))th.hidden=hiddenCols.has(th.dataset.attCol);
+  body.innerHTML=prepared.map(({e,m,c,leaveRows})=>{
+    const a=m.att,lock=m.confirmed,L=c.late,dis=lock?' disabled':'';
     let handle=L.deduct>0?'-'+N(L.deduct):'—';
     if(L.voids)handle+=' <span class="pill warn">'+(L.offsetFallback?'特休不足→取消全勤':'取消全勤')+'</span>';
     if(L.offsetDays>0)handle+=' <span class="pill gold">特休抵 '+D2(L.offsetDays*HPD)+' 時</span>';if(L.paidByPunch)handle='<span class="pill">依實際工時</span>';
-    const leaveRows=attendanceLeaveEntries(e,c,m,curYM());
     const forType=k=>leaveRows.filter(row=>row.type===k);
     const inp=k=>{
+      if(hiddenCols.has(k))return '';
       const rows=forType(k);
       const showInput=!rows.length||+a[k]>0;
       return `<td${showInput?' class="editable"':''}>${attendanceLeaveCell(e,k,rows)}${showInput?`<input class="num" type="number" step="0.5" min="0" aria-label="${esc(ldTypeLabel(k)+'手動補登時數')}" title="額外手動補登（未分日）" value="${a[k]||''}"${dis} oninput="setAtt('${e.id}','${k}',this.value)">`:''}</td>`;
@@ -6275,6 +6284,13 @@ function loadCloudMeta(){try{cloud.uncertain=!!storeGet(CLOUD_WRITE);const m=JSO
 async function saveCloudMeta(){try{await commitValues({[CLOUD_META]:JSON.stringify({rev:cloud.rev,hashes:cloud.hashes,lastSync:cloud.lastSync})});return true;}catch(e){return false;}}
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36)+'.'+s.length;}
 // 拆分：core（員工、設定、紀錄）＋每月一份
+const CLOUD_PART_LIMIT=900000;
+// 估算每月分片加密後的大小（AES-GCM 加 16 位元組標籤後轉 base64），只供提示，不影響上傳判斷。
+function cloudMonthLoads(source=state){
+  const enc=new TextEncoder();
+  return Object.entries(source.months||{}).map(([ym,m])=>({ym,bytes:Math.ceil((enc.encode(JSON.stringify(m)).length+16)/3)*4+120}))
+    .sort((a,b)=>b.bytes-a.bytes||b.ym.localeCompare(a.ym));
+}
 function cloudParts(source=state){const p={core:JSON.stringify({version:source.version,settings:source.settings,employees:source.employees,log:source.log||[]})};
   Object.keys(source.months).forEach(ym=>{p['m_'+ym]=JSON.stringify(source.months[ym]);});return p;}
 function isRecord(x){return x!==null&&typeof x==='object'&&!Array.isArray(x);}
@@ -6420,7 +6436,7 @@ async function cloudPushLocked(force,epoch,allowDifferentKey=false){if(!cloud.us
   try{validateState(source);try{await persistSnapshot(JSON.stringify(source),key,salt,epoch);savedOK();}catch(e){reportSaveError(e);throw e;}
     const changed=Object.keys(P).filter(k=>force||sec.pendingCloud||!cloud.baseline||P[k]!==cloud.baseline[k]);
     const enc={};let bytes=0;for(const id of changed){enc[id]=await encStr(P[id],key,salt);const size=new TextEncoder().encode(JSON.stringify(enc[id])).length;
-      if(size>900000)throw new Error('分片 '+id+' 超過安全上傳容量；已保留本機，請匯出備份後處理');bytes+=size;}
+      if(size>CLOUD_PART_LIMIT)throw new Error('分片 '+id+' 超過安全上傳容量；已保留本機，請匯出備份後處理');bytes+=size;}
     if(bytes>8*1024*1024)throw new Error('本次上傳超過安全交易容量；已保留本機資料');
     assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('已登出，上傳已取消');
     const marker=await beginCloudWrite(base);
@@ -6464,6 +6480,10 @@ function renderCloud(){const on=!!cloud.user;
   if(needsCheck)$('cloudInfo').innerHTML+='<br><b>首次或中斷後核對：</b>'+(cloud.checkedMeta===undefined?'還沒讀取伺服器。':cloud.checkedMeta===null?'伺服器沒有可讀取的備份版本。':'伺服器有備份，版本 '+N(cloud.checkedMeta.rev)+'。')+'先匯出本機加密 JSON；核對不會上傳，下載會取代本機，覆蓋會取代雲端。';
   $('cloudIn').style.display=on?'none':'';$('cloudOut').style.display=on?'':'none';$('cloudSyncNow').style.display=on?'':'none';
   $('cloudSyncNow').textContent=needsCheck?'只核對雲端版本':'立即同步';
+  if(on){const load=cloudMonthLoads(),cur=load.find(x=>x.ym===curYM()),top=load[0];
+    const line=x=>esc(x.ym)+' 約 '+N(Math.round(x.bytes/1000))+' KB（上限 '+N(CLOUD_PART_LIMIT/1000)+' KB 的 '+Math.round(x.bytes/CLOUD_PART_LIMIT*100)+'%）';
+    if(cur)$('cloudInfo').innerHTML+='<br>帳冊同步容量：'+line(cur)+(top&&top.ym!==cur.ym&&top.bytes>cur.bytes?'；最大月份 '+line(top):'');
+    if(top&&top.bytes>=CLOUD_PART_LIMIT*0.8)$('cloudInfo').innerHTML+='<br><b style="color:#c0392b">'+esc(top.ym)+' 已接近單月同步上限。超過後該月無法上傳雲端，只會留在本機；請先匯出加密備份並通知系統維護者。</b>';}
   if(on&&connectedMonthArchive&&!needsCheck)$('cloudInfo').innerHTML+='<br>計薪月份：'+esc(curYM())+'（全員確認後，立即同步會一併封存）';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
 
