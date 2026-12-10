@@ -34,6 +34,8 @@ def check(browser,url,width):
         page.locator('#annualReserveDialog').get_by_role('button',name='核對並儲存').click()
         expect(page.locator('#annualReserveDialog')).to_be_hidden()
         page.reload();page.evaluate('async()=>{await storageReady}')
+        # 重新載入後計薪月份會回到今天所在月份；固定回測試月份，結果才不隨執行日期改變。
+        page.evaluate("()=>{$('pYear').value='2026';$('pMonth').value='11';renderActive();}")
         assert page.evaluate("annualReserveDays(emp('syn'),'2026-11')")==7
         nav.locator('[data-v=att]').click()
         page.locator('#absAnnualBtn').click()
@@ -44,6 +46,8 @@ def check(browser,url,width):
         expect(row).to_contain_text('不扣薪、不抵特休（非請假）')
         page.wait_for_function('!persistence.pending && !persistence.error')
         page.reload();page.evaluate('async()=>{await storageReady}')
+        # 重新載入後計薪月份會回到今天所在月份；固定回測試月份，結果才不隨執行日期改變。
+        page.evaluate("()=>{$('pYear').value='2026';$('pMonth').value='11';renderActive();}")
         assert page.evaluate("compute(emp('syn'),'2026-11').late.waivedMin")==30
         assert page.evaluate("compute(emp('syn'),'2026-11').late.deduct")==0
         assert page.evaluate("compute(emp('syn'),'2026-11').leave.annualH")==0
