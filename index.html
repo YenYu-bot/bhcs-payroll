@@ -747,7 +747,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </section>
   <div class="card pad">
     <div class="toolbar" style="margin-bottom:10px"><label style="font-size:13px">年度 <select id="histYear" style="padding:6px 9px;border:1px solid var(--line-strong);border-radius:7px"></select></label>
-      <div class="spacer"></div><button class="btn ghost sm" onclick="exportYear()">⬇ 匯出年度薪資紀錄 (Excel)</button></div>
+      <div class="spacer"></div><button class="btn ghost sm" onclick="exportAnnualWorkbook()">⬇ 匯出年度總表（薪資、成本、出缺勤）</button><button class="btn ghost sm" onclick="exportYear()">⬇ 匯出年度薪資紀錄 (Excel)</button></div>
     <div class="tbl-wrap"><table class="data" style="min-width:720px"><thead><tr><th>月份 / 員工</th><th class="num">應發</th><th class="num">應扣</th><th class="num">實發</th><th class="num">雇主勞退</th><th>確認時間</th></tr></thead><tbody id="histBody"></tbody></table></div>
   </div>
   <div class="card pad no-print" style="margin-top:16px">
@@ -1218,6 +1218,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div></div>
 
 <script src="payroll-reports/annual-attendance.js"></script>
+<script src="payroll-reports/annual-workbook.js"></script>
 <script src="payroll-reports/history.js?v=company-cost-1"></script>
 <script src="payroll-reports/employer-premiums.js"></script>
 <script src="payroll-reports/insurance-history.js"></script>
@@ -5048,13 +5049,19 @@ function _colL(n){let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+
 function _sheet(rows){let body='';rows.forEach((row,r)=>{let cells='';row.forEach((v,ci)=>{const ref=_colL(ci+1)+(r+1);
   if(typeof v==='number'&&isFinite(v))cells+=`<c r="${ref}"><v>${v}</v></c>`;else cells+=`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${_xesc(v)}</t></is></c>`;});body+=`<row r="${r+1}">${cells}</row>`;});
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;}
-function buildXlsx(name,rows){const F=[
-  {name:'[Content_Types].xml',data:_u8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')},
-  {name:'_rels/.rels',data:_u8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')},
-  {name:'xl/workbook.xml',data:_u8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+_xesc(name)+'" sheetId="1" r:id="rId1"/></sheets></workbook>')},
-  {name:'xl/_rels/workbook.xml.rels',data:_u8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')},
-  {name:'xl/worksheets/sheet1.xml',data:_u8(_sheet(rows))},
-];return _zip(F);}
+function buildXlsxSheets(sheets){
+  const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ns='http://schemas.openxmlformats.org/';
+  const F=[
+  {name:'[Content_Types].xml',data:_u8(xml+'<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+    sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>')},
+  {name:'_rels/.rels',data:_u8(xml+'<Relationships xmlns="'+ns+'package/2006/relationships"><Relationship Id="rId1" Type="'+ns+'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')},
+  {name:'xl/workbook.xml',data:_u8(xml+'<workbook xmlns="'+ns+'spreadsheetml/2006/main" xmlns:r="'+ns+'officeDocument/2006/relationships"><sheets>'+
+    sheets.map((x,i)=>'<sheet name="'+_xesc(x.name).replace(/"/g,'&quot;')+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>')},
+  {name:'xl/_rels/workbook.xml.rels',data:_u8(xml+'<Relationships xmlns="'+ns+'package/2006/relationships">'+
+    sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+ns+'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'</Relationships>')},
+  ...sheets.map((x,i)=>({name:'xl/worksheets/sheet'+(i+1)+'.xml',data:_u8(_sheet(x.rows))}))
+  ];return _zip(F);}
+function buildXlsx(name,rows){return buildXlsxSheets([{name,rows}]);}
 
 /* ===== 密碼保護：PBKDF2 + AES-GCM 加密存放於本機 ===== */
 const ENCKEY='bhcs_payroll_v3_enc',IDLE_MIN=15;
@@ -5344,6 +5351,21 @@ function exportYear(){const y=$('histYear').value;const recs=[];
   recs.forEach(({ym,e,r,s})=>rows.push([ym,e.name,s.payType==='hourly'?'計時':'月薪',...EARN.map(l=>val(s.earnings,l)),...cE.map(l=>val(s.earnings,l)),s.gross,...DED.map(l=>val(s.deducts,l)),...cD.map(l=>val(s.deducts,l)),s.totalDed,s.net,s.pensionEr||0,(r.confirmedAt||'').slice(0,16).replace('T',' ')]));
   if(rows.length<3){toast(y+' 年尚無已確認的薪資');return;}
   dl(new Blob([buildXlsx(y+'薪資紀錄',rows)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'百宏薪資紀錄_'+y+'.xlsx');addLog('匯出年度薪資紀錄',y);save();toast('已匯出 '+y+' 年薪資紀錄');}
+
+// 年度總表：與畫面上的人事成本、年度出缺勤同一份資料，整理成三張工作表。
+function annualWorkbookData(year){
+  const H=window.BhcsPayrollHistory,A=window.BhcsAnnualAttendance,W=window.BhcsAnnualWorkbook;
+  if(!H||!A||!W)return null;
+  const attendance=A.buildReport(state,year);
+  return W.build(year,H.annual(state,year,historyAnnualArchives),attendance,A.leaveSummary(attendance),historyTime(new Date().toISOString()));
+}
+function exportAnnualWorkbook(){
+  if(!payrollOutputSessionReady()){toast('請先解鎖薪資系統');return;}
+  const y=$('histYear').value,book=annualWorkbookData(y);
+  if(!book){toast(y+' 年尚無已確認的薪資');return;}
+  dl(new Blob([buildXlsxSheets(book.sheets)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'百宏年度總表_'+y+'.xlsx');
+  addLog('匯出年度總表',y+'（'+book.months.length+' 個月）');save();toast('已匯出 '+y+' 年度總表');
+}
 
 /* ===== 月結封存：獨立加密檔與唯讀查驗，不匯入或覆蓋現行帳冊 ===== */
 const MONTH_ARCHIVE_KIND='bhcs-payroll-month-archive',MONTH_ARCHIVE_MAX=24*1024*1024;
