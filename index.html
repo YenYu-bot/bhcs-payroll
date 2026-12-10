@@ -6536,7 +6536,7 @@ function cloudOverwrite(){if(!confirm('用本版本目前的資料覆蓋雲端�
 function openCloud(){renderCloud();$('cloudModal').classList.add('on');}
 function closeCloud(){$('cloudModal').classList.remove('on');}
 function renderCloud(){const on=!!cloud.user;
-  $('cloudInfo').innerHTML=on?`<span class="pill ok">已登入</span> ${esc(cloud.user.email)}<br>狀態：${esc(cloud.status)}<br>雲端版本：${cloud.rev}　最後同步：${esc((cloud.lastSync||'—').slice(0,16).replace('T',' '))}`
+  $('cloudInfo').innerHTML=on?`<span class="pill ok">已登入</span> ${esc(cloud.user.email)}<br>狀態：${esc(cloud.status)}<br>雲端版本：${cloud.rev}　最後同步：${esc(cloud.lastSync?historyTime(cloud.lastSync):'—')}`
     :`<span class="pill warn">未啟用</span>　登入後，資料會加密上傳到薪資專用的 Firebase（bhcs-payroll），任何電腦登入同一個 Google 帳號並輸入薪資密碼即可使用。`;
   const needsCheck=on&&(cloud.uncertain||!!storeGet(CLOUD_WRITE));
   if(needsCheck)$('cloudInfo').innerHTML+='<br><b>首次或中斷後核對：</b>'+(cloud.checkedMeta===undefined?'還沒讀取伺服器。':cloud.checkedMeta===null?'伺服器沒有可讀取的備份版本。':'伺服器有備份，版本 '+N(cloud.checkedMeta.rev)+'。')+'先匯出本機加密 JSON；核對不會上傳，下載會取代本機，覆蓋會取代雲端。';
@@ -6544,7 +6544,7 @@ function renderCloud(){const on=!!cloud.user;
   $('cloudSyncNow').textContent=needsCheck?'只核對雲端版本':'立即同步';
   if(on){const load=cloudMonthLoads(),cur=load.find(x=>x.ym===curYM()),top=load[0];
     const line=x=>esc(x.ym)+' 約 '+N(Math.round(x.bytes/1000))+' KB（上限 '+N(CLOUD_PART_LIMIT/1000)+' KB 的 '+Math.round(x.bytes/CLOUD_PART_LIMIT*100)+'%）';
-    if(cur)$('cloudInfo').innerHTML+='<br>帳冊同步容量：'+line(cur)+(top&&top.ym!==cur.ym&&top.bytes>cur.bytes?'；最大月份 '+line(top):'');
+    if(top)$('cloudInfo').innerHTML+='<br>帳冊同步容量：'+(cur?line(cur):esc(curYM())+' 尚無資料')+(top.ym!==cur?.ym?'；最大月份 '+line(top):'');
     if(top&&top.bytes>=CLOUD_PART_LIMIT*0.8)$('cloudInfo').innerHTML+='<br><b style="color:#c0392b">'+esc(top.ym)+' 已接近單月同步上限。超過後該月無法上傳雲端，只會留在本機；請先匯出加密備份並通知系統維護者。</b>';}
   if(on&&connectedMonthArchive&&!needsCheck)$('cloudInfo').innerHTML+='<br>計薪月份：'+esc(curYM())+'（全員確認後，立即同步會一併封存）';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
