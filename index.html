@@ -154,6 +154,29 @@ table.data{border-collapse:collapse;width:100%;font-size:13.5px;min-width:820px}
 table.data th,table.data td{padding:9px 11px;text-align:right;border-bottom:1px solid var(--line)}
 table.data th{background:var(--panel);color:var(--ink-soft);font-weight:700;font-size:12px;letter-spacing:.3px;text-align:right}
 table.data th:first-child,table.data td:first-child{text-align:left}
+#attTable th:first-child,#attTable td:first-child,#attTable .btn,#attTable .pill{white-space:nowrap}
+#attTable td:first-child .pill{margin-left:4px}
+#attTable td.editable input{width:58px}#attTable th,#attTable td{padding-left:7px;padding-right:7px}
+#attTable th:first-child,#attTable td:first-child{position:sticky;left:0;z-index:1;background:var(--paper)}
+#attTable th:first-child{background:var(--panel)}
+.history-part{margin:18px 0 6px;font-size:14px}
+.annual-leave-board{margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.annual-leave-board table.data{min-width:0}.annual-leave-board td,.annual-leave-board th{white-space:nowrap}
+.annual-leave-board th:first-child,.annual-leave-board td:first-child{position:sticky;left:0;z-index:1;background:var(--paper)}
+.annual-leave-board th:first-child{background:var(--panel)}
+#annualAttendanceReport select{min-height:40px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;font-size:14px;max-width:100%}
+#annualAttendanceReport details>summary{cursor:pointer;padding:8px 0}
+@media(max-width:640px){
+#attTable td:first-child .pill{display:block;width:max-content;margin:3px 0 0}
+#attTable .btn.tiny,#v-slip .btn.tiny{min-height:36px}#attTable td.editable input{min-height:36px}
+.annual-leave-board td,.annual-leave-board th{padding:8px 8px}
+}
+@media(max-width:560px){
+.wb-person{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 12px}
+.wb-person h3{margin:0}.wb-person p.wb-gross{margin:0 0 0 auto}
+.wb-person ul,.wb-person .wb-actions{flex:1 1 100%;margin:0}.wb-person ul{padding-left:1.2em}
+.wb-person .wb-actions .wb-action{flex:1 1 0;text-align:center}
+}
 table.data tr:last-child td{border-bottom:none}
 table.data td.num,table.data th.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 table.data input{width:80px;font-family:var(--mono);font-size:13px;padding:5px 7px;border:1px solid var(--line-strong);border-radius:6px;text-align:right}
@@ -568,7 +591,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <span style="font-size:12.5px;color:var(--ink-soft)">缺勤轉請假：按實際分鐘，不進位</span>
       <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內出勤處理</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。休息日請假另列，不算作一般假別時數。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
-    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button></p>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button> <button type="button" class="btn ghost tiny" onclick="openLeaveSummary()">全年假別總表</button> <button type="button" class="btn ghost tiny" id="attRareToggle" aria-pressed="false" hidden onclick="attShowRare=!attShowRare;renderAtt()"></button></p>
     <div class="tbl-wrap">
       <table class="data" id="attTable">
         <thead><tr>
@@ -576,11 +599,11 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
           <th class="num">應出勤</th>
           <th class="num">加班(手動)</th>
           <th class="num">→加班費</th>
-          <th class="num">普通病假</th><th class="num" title="安胎休養或妊娠未滿3個月流產未請產假之病假；併入病假半薪額度，不扣全勤">不扣全勤病假</th>
+          <th class="num">普通病假</th><th class="num" data-att-col="protectedSick" title="安胎休養或妊娠未滿3個月流產未請產假之病假；併入病假半薪額度，不扣全勤">不扣全勤病假</th>
           <th class="num">生理假</th>
-          <th class="num">一般事假</th><th class="num" title="親自照顧家庭成員之事假，不給薪但不扣全勤；不同於性平法家庭照顧假">照顧家人事假</th>
-          <th class="num">家庭照顧</th>
-          <th class="num">婚喪公假</th>
+          <th class="num">一般事假</th><th class="num" data-att-col="carePersonal" title="親自照顧家庭成員之事假，不給薪但不扣全勤；不同於性平法家庭照顧假">照顧家人事假</th>
+          <th class="num" data-att-col="family">家庭照顧</th>
+          <th class="num" data-att-col="paidLeave">婚喪公假</th>
           <th class="num">特休</th>
           <th class="num">遲到早退</th>
           <th class="num">→處理</th>
@@ -625,7 +648,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       </form>
     </div>
     <div class="card pad">
-      <div class="ld-bar"><h3>本月請假紀錄 <span id="ldMonth"></span></h3><button class="btn ghost sm" type="button" id="ldCalendar">到出勤日曆查看或更正</button></div>
+      <div class="ld-bar"><h3>本月請假紀錄 <span id="ldMonth"></span></h3><span style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn ghost sm" type="button" onclick="openLeaveSummary()">全年假別總表</button><button class="btn ghost sm" type="button" id="ldCalendar">到出勤日曆查看或更正</button></span></div>
       <p id="ldMonthLock" class="ld-note warn" hidden>本月薪資已核定，只能查看。</p>
       <p id="ldEditNote" class="ld-note" hidden>如需更正從這裡新增的請假，請到出勤日曆刪除原紀錄，再重新登記。</p>
       <p id="ldListNote" class="ld-note" hidden></p>
@@ -708,7 +731,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </div>
   <div class="card pad no-print" style="margin-top:16px">
     <details id="annualAttendanceSection">
-      <summary><b>年度出缺勤統計</b></summary>
+      <summary><b>年度出缺勤統計（全員假別總表）</b></summary>
       <p>使用上方所選年度。只讀已確認薪資的快照，舊資料缺明細會標示，不以目前考勤回填。</p>
       <div id="annualAttendanceReport"></div>
     </details>
@@ -717,6 +740,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <div class="toolbar" style="margin-bottom:10px"><h3 style="margin:0;font-size:15px">異動紀錄</h3><div class="spacer"></div>
       <input id="logFilter" placeholder="篩選：月份、姓名、動作…" style="padding:7px 10px;border:1px solid var(--line-strong);border-radius:7px;font-size:13px;width:220px"></div>
     <div class="tbl-wrap"><table class="data" style="min-width:720px"><thead><tr><th>時間</th><th>月份</th><th>員工</th><th>動作</th><th style="text-align:left">內容</th></tr></thead><tbody id="logBody"></tbody></table></div>
+    <p style="margin:10px 0 0"><button type="button" id="logMore" class="btn ghost sm" hidden onclick="logShowAll=true;renderHistory()">顯示更多</button></p>
   </div>
   </div>
   <div id="historyPremiumPanel" data-history-panel="premiums" hidden>
@@ -791,6 +815,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <section class="view" id="v-leave">
   <h2 class="vh">特休總覽</h2>
   <p class="vlead">以計薪月份月底（或離職日）為基準，依各員工的特休制度與「特休明細」累計已休。曆年制員工的未休特休於 <b>12 月薪資</b>結算（列入審核），依施行細則 §24-1 於次月發薪日發給。</p>
+  <p class="no-print" style="margin:0 0 12px"><button type="button" class="btn ghost sm" onclick="openLeaveSummary()">查看全年各假別總表（病假、事假、特休…）</button></p>
   <div id="leaveBanner"></div>
 
   <div class="card pad">
@@ -1348,7 +1373,7 @@ function maybeSetPeriod(dates){const t={};dates.forEach(d=>{const x=pd(d);if(x!=
   const [y,mo]=best.split('-').map(Number);$('pYear').value=y;$('pMonth').value=mo;setPayDateDefault();toast('已依出勤資料設為 '+y+' 年 '+mo+' 月計薪');}
 
 $('stepNav').addEventListener('click',ev=>{const b=ev.target.closest('.step');if(!b)return;
-  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));b.classList.add('active');
+  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));b.classList.add('active');b.scrollIntoView?.({block:'nearest',inline:'center'});
   $('wbReturn').hidden=b.dataset.v==='workbench'||!workbenchOrigin;
   if(activeView()==='history'&&b.dataset.v!=='history'){clearArchiveCloudList();clearMonthArchivePreview();archiveBoxMessage('');clearHistoryDetails();}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+b.dataset.v).classList.add('on');if(b.dataset.v==='workbench'&&workbenchOrigin)workbenchRefocus();else renderActive();});
@@ -3940,18 +3965,27 @@ function renderAttendanceLeaveDetail(){
   $('detAdd').innerHTML=`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'day')">查看出勤日曆</button>`+(type==='annual'?`<button type="button" class="btn ghost sm" onclick="openDet(det.id,'annual')">手動特休明細</button>`:'');
   $('detSummary').textContent='此處僅顯示已登記的請假，不含尚未帶入考勤的假單；薪資仍以本月核算結果為準。';
 }
+const ATT_RARE=['protectedSick','carePersonal','family','paidLeave'];let attShowRare=false;
 function renderAtt(){absBtnText();
   $('attLeaveSyncStatus').textContent=attendanceLeaveSyncText(curYM());
   const body=$('attBody');
   if(!state.employees.length){body.innerHTML='<tr><td colspan="14" style="text-align:center;color:var(--muted);padding:24px">請先於步驟 1 建立員工</td></tr>';return;}
-  body.innerHTML=state.employees.map(e=>{
-    const m=mrec(e.id),a=m.att,c=compute(e),lock=m.confirmed,L=c.late,dis=lock?' disabled':'';
+  // 少用假別：本月沒有任何人登記時先收合，有資料的欄位一律顯示，避免漏看。
+  const prepared=state.employees.map(e=>{const m=mrec(e.id),c=compute(e);return {e,m,c,leaveRows:attendanceLeaveEntries(e,c,m,curYM())};});
+  const rareUsed=k=>prepared.some(x=>+x.m.att[k]>0||x.leaveRows.some(row=>row.type===k));
+  const hiddenCols=new Set(attShowRare?[]:ATT_RARE.filter(k=>!rareUsed(k)));
+  const collapsible=ATT_RARE.filter(k=>!rareUsed(k)).length,toggle=$('attRareToggle');
+  toggle.hidden=!collapsible;toggle.setAttribute('aria-pressed',String(attShowRare));
+  toggle.textContent=attShowRare?'收合本月沒用到的假別':'顯示其他假別（'+collapsible+' 欄，本月無人登記）';
+  for(const th of document.querySelectorAll('#attTable th[data-att-col]'))th.hidden=hiddenCols.has(th.dataset.attCol);
+  body.innerHTML=prepared.map(({e,m,c,leaveRows})=>{
+    const a=m.att,lock=m.confirmed,L=c.late,dis=lock?' disabled':'';
     let handle=L.deduct>0?'-'+N(L.deduct):'—';
     if(L.voids)handle+=' <span class="pill warn">'+(L.offsetFallback?'特休不足→取消全勤':'取消全勤')+'</span>';
     if(L.offsetDays>0)handle+=' <span class="pill gold">特休抵 '+D2(L.offsetDays*HPD)+' 時</span>';if(L.paidByPunch)handle='<span class="pill">依實際工時</span>';
-    const leaveRows=attendanceLeaveEntries(e,c,m,curYM());
     const forType=k=>leaveRows.filter(row=>row.type===k);
     const inp=k=>{
+      if(hiddenCols.has(k))return '';
       const rows=forType(k);
       const showInput=!rows.length||+a[k]>0;
       return `<td${showInput?' class="editable"':''}>${attendanceLeaveCell(e,k,rows)}${showInput?`<input class="num" type="number" step="0.5" min="0" aria-label="${esc(ldTypeLabel(k)+'手動補登時數')}" title="額外手動補登（未分日）" value="${a[k]||''}"${dis} oninput="setAtt('${e.id}','${k}',this.value)">`:''}</td>`;
@@ -5262,14 +5296,16 @@ function renderHistory(){
   const months=Object.keys(state.months).filter(k=>k.startsWith(cur)).sort().reverse();
   $('histBody').innerHTML=months.length?months.map(ym=>{const M=state.months[ym];let g=0,d=0,n=0,er=0,conf=0;const rows=[];
     state.employees.forEach(e=>{const r=M[e.id];if(!r)return;n++;if(r.confirmed&&r.snapshot){const s=r.snapshot;conf++;g+=s.gross;d+=s.totalDed;er+=s.pensionEr||0;
-      rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td class="num">${N(s.gross)}</td><td class="num">${N(s.totalDed)}</td><td class="num" style="font-weight:700">${N(s.net)}</td><td class="num">${N(s.pensionEr||0)}</td><td>${esc((r.confirmedAt||'').slice(0,16).replace('T',' '))}</td></tr>`);}
+      rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td class="num">${N(s.gross)}</td><td class="num">${N(s.totalDed)}</td><td class="num" style="font-weight:700">${N(s.net)}</td><td class="num">${N(s.pensionEr||0)}</td><td>${esc(historyTime(r.confirmedAt))}</td></tr>`);}
       else rows.push(`<tr><td style="padding-left:28px">${esc(e.name)}</td><td colspan="5" style="color:var(--muted)">尚未確認</td></tr>`);});
     return `<tr style="background:var(--panel)"><td><b>${ym}</b>　<span class="pill ${conf===n&&n?'ok':'gold'}">已確認 ${conf}/${n}</span></td><td class="num"><b>${N(g)}</b></td><td class="num">${N(d)}</td><td class="num" style="color:var(--pos)"><b>${N(g-d)}</b></td><td class="num">${N(er)}</td>
       <td><button class="btn ghost tiny" onclick="gotoMonth('${ym}')">查看薪資單 ▸</button></td></tr>${rows.join('')}`;}).join('')
     :'<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px">本年度尚無資料</td></tr>';
-  const f=$('logFilter').value.trim();const L=(state.log||[]).slice().reverse().filter(x=>!f||[x.ym,x.emp,x.action,x.detail].map(v=>String(v??'')).join(' ').includes(f)).slice(0,300);
-  $('logBody').innerHTML=L.length?L.map(x=>`<tr><td style="white-space:nowrap">${esc(typeof x.t==='string'&&x.t?x.t.slice(0,16).replace('T',' '):'時間未記錄')}</td><td>${esc(x.ym)}</td><td>${esc(x.emp)}</td><td>${esc(x.action)}</td><td style="text-align:left">${esc(x.detail)}</td></tr>`).join('')
-    :'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">尚無紀錄</td></tr>';}
+  const f=$('logFilter').value.trim();const L=(state.log||[]).slice().reverse().filter(x=>!f||[x.ym,x.emp,x.action,x.detail].map(v=>String(v??'')).join(' ').includes(f));const logTotal=L.length,logShown=f||logShowAll?300:30;L.length=Math.min(L.length,logShown);
+  $('logBody').innerHTML=L.length?L.map(x=>`<tr><td style="white-space:nowrap">${esc(typeof x.t==='string'&&x.t?historyTime(x.t):'時間未記錄')}</td><td>${esc(x.ym)}</td><td>${esc(x.emp)}</td><td>${esc(x.action)}</td><td style="text-align:left">${esc(x.detail)}</td></tr>`).join('')
+    :'<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">尚無紀錄</td></tr>';
+  $('logMore').hidden=logTotal<=L.length;$('logMore').textContent=logTotal>300&&logShown===300?'只顯示最新 300 筆，共 '+logTotal+' 筆；請用篩選縮小範圍':'顯示更多（目前最新 '+L.length+' 筆，共 '+logTotal+' 筆）';$('logMore').disabled=logShown===300;}
+let logShowAll=false;
 function gotoMonth(ym){const [y,m]=ym.split('-').map(Number);$('pYear').value=y;$('pMonth').value=m;setPayDateDefault();alignArchiveMonthPicker();document.querySelector('.step[data-v="slip"]').click();}
 function exportYear(){const y=$('histYear').value;const recs=[];
   Object.keys(state.months).filter(k=>k.startsWith(y)).sort().forEach(ym=>state.employees.forEach(e=>{const r=state.months[ym][e.id];if(r&&r.confirmed&&r.snapshot)recs.push({ym,e,r,s:r.snapshot});}));
@@ -5382,24 +5418,40 @@ async function decodeMonthArchive(text,password){
   const key=await deriveKey(password,ub64(packet.salt));
   return validateMonthArchive(JSON.parse(await decStr(packet,key)));
 }
+function historyTime(t){
+  const d=typeof t==='string'&&t?new Date(t):null;
+  if(!d||!Number.isFinite(+d))return '未記錄';
+  const q=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(d).map(x=>[x.type,x.value]));
+  return q.year+'-'+q.month+'-'+q.day+' '+(q.hour==='24'?'00':q.hour)+':'+q.minute;
+}
 function historicalSlip(x){
   const cell=x=>'<td>'+esc(x)+'</td>';
   const r=x.record,s=r.snapshot,days=Array.isArray(r.days)?r.days.filter(d=>d&&typeof d==='object'):[];
   const abs=Object.entries(r.absChoice||{}).map(([date,q])=>[date,q?.type,q?.min??(Number.isFinite(q?.hours)?q.hours*60:'')]);
   const lateness=(Array.isArray(r.lateEvents)?r.lateEvents:[]).filter(Boolean).map(q=>[q.date,q.late,q.early]);
   const savedLeave=(Array.isArray(s.slipAttendance?.leave)?s.slipAttendance.leave:[]).filter(Boolean).map(q=>[q.date,Object.hasOwn(DST,q.type)?DST[q.type]:q.type,q.full?'1 天':Number.isFinite(q.h)?ldDurationText(q.h):'']);
-  const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[code,q?.d]);
-  const wages=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],N(q[1])])
-    .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],N(q[1])]));
-  const table=(labels,rows)=>rows.length?'<div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
-    rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>':'<p>這張薪資單沒有這項明細。</p>';
+  // 核對項目顯示當時存下的中文名稱與決定；舊資料缺名稱時不顯示內部代號。
+  const saved=new Map((Array.isArray(s.reviews)?s.reviews:[]).filter(q=>q&&typeof q.key==='string').map(q=>[q.key,q]));
+  const decision=(q,d)=>{const opt=Array.isArray(q?.opts)?q.opts.find(o=>Array.isArray(o)&&o[0]===d):null;return opt?String(opt[1]):d==='ok'?'已通過':d==='no'?'不採用':'已處理';};
+  const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[typeof saved.get(code)?.label==='string'&&saved.get(code).label?saved.get(code).label:'系統核算項目',decision(saved.get(code),q?.d)]);
+  const all=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],q[1]])
+    .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],q[1]]));
+  const wages=all.filter(q=>Number(q[2])!==0).map(q=>[q[0],q[1],N(q[2])]);
+  const none=[];
+  const table=(title,labels,rows)=>{
+    if(!rows.length){none.push(title);return '';}
+    return '<h5 class="history-part">'+esc(title)+'</h5><div class="tbl-wrap"><table class="data"><thead><tr>'+labels.map(l=>'<th>'+esc(l)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(a=>'<tr>'+a.map(cell).join('')+'</tr>').join('')+'</tbody></table></div>';
+  };
+  const body=table('薪資項目',['性質','薪資項目','金額'],wages)+
+    (all.length>wages.length?'<p class="history-kicker">金額為 0 的 '+(all.length-wages.length)+' 個項目未列出。</p>':'')+
+    table('逐日出勤',['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
+    table('遲到早退',['日期','遲到分鐘','早退分鐘'],lateness)+table('請假',['請假日期','假別','時數／天數'],savedLeave)+table('缺勤核定',['日期','缺勤核定','分鐘'],abs)+
+    table('主管核對項目',['核對項目','結果'],reviews);
   return '<h4>'+esc(x.name||'姓名未記錄')+'｜實發 '+esc(N(s.net))+' 元</h4>'+
-    '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(r.confirmedAt||'未記錄')+'</p>'+
-    '<p>'+esc(payrollDatesLabel(payrollSlipDates(r,'')))+'</p>'+
-    table(['性質','薪資項目','金額'],wages)+
-    table(['日期','上班','下班','出勤狀態','工時'],days.map(d=>[d.date,d.in,d.out,Object.hasOwn(DST,d.status)?DST[d.status]:d.status,d.hours??(Number.isFinite(d.wh)?d.wh/60:'')]))+
-    table(['日期','遲到分鐘','早退分鐘'],lateness)+table(['請假日期','假別','時數／天數'],savedLeave)+table(['日期','缺勤核定','分鐘'],abs)+
-    table(['核對項目','結果'],reviews);
+    '<p>應發 '+esc(N(s.gross))+'｜應扣 '+esc(N(s.totalDed))+'｜確認時間 '+esc(historyTime(r.confirmedAt))+'</p>'+
+    '<p>'+esc(payrollDatesLabel(payrollSlipDates(r,'')))+'</p>'+body+
+    (none.length?'<p class="history-kicker">這張薪資單沒有紀錄：'+esc(none.join('、'))+'。</p>':'');
 }
 
 let cloudHistoryGeneration=0,cloudHistoryTimer,archiveListGeneration=0,cloudHistoryAsking=false;
@@ -5455,6 +5507,15 @@ function clearHistoryDetails(){
   if($('payCompanySummary'))$('payCompanySummary').onclick=null;
   if($('payCompanyMonth'))$('payCompanyMonth').replaceChildren();
   for(const id of ['payHistoryPerson','payCostPerson'])if($(id))$(id).replaceChildren();
+}
+function openLeaveSummary(){
+  document.querySelector('.step[data-v="history"]').click();
+  if(activeView()!=='history')return;
+  switchHistoryPanel('annual');
+  const year=curYM().slice(0,4),pick=$('histYear');
+  if([...pick.options].some(o=>o.value===year)&&pick.value!==year){pick.value=year;renderHistory();}
+  const section=$('annualAttendanceSection');section.open=true;section.ontoggle?.();
+  section.scrollIntoView?.({block:'start'});
 }
 function switchHistoryPanel(key){
   if(!['month','annual','premiums'].includes(key))return;
@@ -6223,6 +6284,13 @@ function loadCloudMeta(){try{cloud.uncertain=!!storeGet(CLOUD_WRITE);const m=JSO
 async function saveCloudMeta(){try{await commitValues({[CLOUD_META]:JSON.stringify({rev:cloud.rev,hashes:cloud.hashes,lastSync:cloud.lastSync})});return true;}catch(e){return false;}}
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36)+'.'+s.length;}
 // 拆分：core（員工、設定、紀錄）＋每月一份
+const CLOUD_PART_LIMIT=900000;
+// 估算每月分片加密後的大小（AES-GCM 加 16 位元組標籤後轉 base64），只供提示，不影響上傳判斷。
+function cloudMonthLoads(source=state){
+  const enc=new TextEncoder();
+  return Object.entries(source.months||{}).map(([ym,m])=>({ym,bytes:Math.ceil((enc.encode(JSON.stringify(m)).length+16)/3)*4+120}))
+    .sort((a,b)=>b.bytes-a.bytes||b.ym.localeCompare(a.ym));
+}
 function cloudParts(source=state){const p={core:JSON.stringify({version:source.version,settings:source.settings,employees:source.employees,log:source.log||[]})};
   Object.keys(source.months).forEach(ym=>{p['m_'+ym]=JSON.stringify(source.months[ym]);});return p;}
 function isRecord(x){return x!==null&&typeof x==='object'&&!Array.isArray(x);}
@@ -6368,7 +6436,7 @@ async function cloudPushLocked(force,epoch,allowDifferentKey=false){if(!cloud.us
   try{validateState(source);try{await persistSnapshot(JSON.stringify(source),key,salt,epoch);savedOK();}catch(e){reportSaveError(e);throw e;}
     const changed=Object.keys(P).filter(k=>force||sec.pendingCloud||!cloud.baseline||P[k]!==cloud.baseline[k]);
     const enc={};let bytes=0;for(const id of changed){enc[id]=await encStr(P[id],key,salt);const size=new TextEncoder().encode(JSON.stringify(enc[id])).length;
-      if(size>900000)throw new Error('分片 '+id+' 超過安全上傳容量；已保留本機，請匯出備份後處理');bytes+=size;}
+      if(size>CLOUD_PART_LIMIT)throw new Error('分片 '+id+' 超過安全上傳容量；已保留本機，請匯出備份後處理');bytes+=size;}
     if(bytes>8*1024*1024)throw new Error('本次上傳超過安全交易容量；已保留本機資料');
     assertDataEpoch(epoch);if(cloud.user!==user)throw new Error('已登出，上傳已取消');
     const marker=await beginCloudWrite(base);
@@ -6412,6 +6480,10 @@ function renderCloud(){const on=!!cloud.user;
   if(needsCheck)$('cloudInfo').innerHTML+='<br><b>首次或中斷後核對：</b>'+(cloud.checkedMeta===undefined?'還沒讀取伺服器。':cloud.checkedMeta===null?'伺服器沒有可讀取的備份版本。':'伺服器有備份，版本 '+N(cloud.checkedMeta.rev)+'。')+'先匯出本機加密 JSON；核對不會上傳，下載會取代本機，覆蓋會取代雲端。';
   $('cloudIn').style.display=on?'none':'';$('cloudOut').style.display=on?'':'none';$('cloudSyncNow').style.display=on?'':'none';
   $('cloudSyncNow').textContent=needsCheck?'只核對雲端版本':'立即同步';
+  if(on){const load=cloudMonthLoads(),cur=load.find(x=>x.ym===curYM()),top=load[0];
+    const line=x=>esc(x.ym)+' 約 '+N(Math.round(x.bytes/1000))+' KB（上限 '+N(CLOUD_PART_LIMIT/1000)+' KB 的 '+Math.round(x.bytes/CLOUD_PART_LIMIT*100)+'%）';
+    if(cur)$('cloudInfo').innerHTML+='<br>帳冊同步容量：'+line(cur)+(top&&top.ym!==cur.ym&&top.bytes>cur.bytes?'；最大月份 '+line(top):'');
+    if(top&&top.bytes>=CLOUD_PART_LIMIT*0.8)$('cloudInfo').innerHTML+='<br><b style="color:#c0392b">'+esc(top.ym)+' 已接近單月同步上限。超過後該月無法上傳雲端，只會留在本機；請先匯出加密備份並通知系統維護者。</b>';}
   if(on&&connectedMonthArchive&&!needsCheck)$('cloudInfo').innerHTML+='<br>計薪月份：'+esc(curYM())+'（全員確認後，立即同步會一併封存）';
   $('cloudPullBtn').style.display=on?'':'none';$('cloudPushBtn').style.display=on?'':'none';}
 

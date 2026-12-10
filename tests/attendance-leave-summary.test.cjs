@@ -2,7 +2,7 @@
 const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path'), assert=require('node:assert/strict');
 const source=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').split('<script>')[1].split('</script>')[0];
 const els=new Map();
-const element=id=>els.get(id)??(els.set(id,{value:'',textContent:'',innerHTML:'',style:{},options:[],appendChild(x){this.options.push(x)},classList:{add(){}},addEventListener(){}}),els.get(id));
+const element=id=>els.get(id)??(els.set(id,{value:'',textContent:'',innerHTML:'',style:{},options:[],appendChild(x){this.options.push(x)},classList:{add(){}},addEventListener(){},setAttribute(){}}),els.get(id));
 const ctx=vm.createContext({document:{getElementById:element,createElement:()=>({}),addEventListener(){},querySelectorAll:()=>[]},window:{addEventListener(){}},console,setTimeout,clearTimeout});
 const run=s=>vm.runInContext(s,ctx);
 run(source.slice(0,source.indexOf('function bootUI()')));
