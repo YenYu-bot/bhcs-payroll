@@ -50,6 +50,17 @@ def check(browser, url, width):
         raw=len(('{"a":{"x":"'+'一'*3000+'"}}').encode('utf-8'))
         assert loads[0]['bytes']==-(-(raw+16)//3)*4+120
         assert page.evaluate('CLOUD_PART_LIMIT')==900000
+        # 目前月份沒有資料時，仍要顯示最大月份的容量，不能只剩警語
+        text=page.evaluate("""() => {
+          state.months['2026-10']={syn:{x:'一'.repeat(250000)}};
+          $('pYear').value='2026';$('pMonth').value='12';
+          cloud.user={email:'synthetic@example.test'};cloud.lastSync='2026-12-10T05:17:00.000Z';
+          renderCloud();const t=$('cloudInfo').innerText;cloud.user=null;delete state.months['2026-10'];
+          $('pYear').value='2026';$('pMonth').value='11';return t;
+        }""")
+        assert '2026-12 尚無資料；最大月份 2026-10 約 1,000 KB' in text,text
+        assert '2026-10 已接近單月同步上限' in text,text
+        assert '最後同步：2026-12-10 13:17' in text,text
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errs,errs
         print(f'PASS {width}px: rare leave columns collapse, auto-show with data, toggle; cloud month size estimate')
