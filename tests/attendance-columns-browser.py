@@ -41,24 +41,24 @@ def check(browser, url, width):
         assert shown()==14 and cells()==14
         toggle.click()
         assert shown()==11 and cells()==11
-        # 容量估算：等於每月 JSON 加密後的 base64 長度估計，且由大到小排序
-        loads=page.evaluate("""() => {
-          const s={months:{'2026-01':{a:{x:'一'.repeat(3000)}},'2026-02':{a:{x:'一'}}}};
-          return cloudMonthLoads(s);
+        # 容量提示：壓縮後的估計值，由大到小；目前月份沒有資料時仍顯示最大月份
+        loads=page.evaluate("""async() => {
+          let noise='';for(let i=0;i<7;i++)noise+=Array.from(crypto.getRandomValues(new Uint8Array(60000)),b=>b.toString(36)).join('');
+          return cloudMonthLoads({months:{'2026-01':{a:{x:noise}},'2026-02':{a:{x:'一'.repeat(3000)}}}});
         }""")
         assert [x['ym'] for x in loads]==['2026-01','2026-02']
-        raw=len(('{"a":{"x":"'+'一'*3000+'"}}').encode('utf-8'))
-        assert loads[0]['bytes']==-(-(raw+16)//3)*4+120
+        assert loads[0]['bytes']>300000 and loads[1]['bytes']<1000,loads
         assert page.evaluate('CLOUD_PART_LIMIT')==900000
-        # 目前月份沒有資料時，仍要顯示最大月份的容量，不能只剩警語
-        text=page.evaluate("""() => {
-          state.months['2026-10']={syn:{x:'一'.repeat(250000)}};
+        text=page.evaluate("""async() => {
+          let noise='';for(let i=0;i<15;i++)noise+=Array.from(crypto.getRandomValues(new Uint8Array(60000)),b=>b.toString(36)).join('');
+          state.months['2026-10']={syn:{x:noise}};
           $('pYear').value='2026';$('pMonth').value='12';
           cloud.user={email:'synthetic@example.test'};cloud.lastSync='2026-12-10T05:17:00.000Z';
-          renderCloud();const t=$('cloudInfo').innerText;cloud.user=null;delete state.months['2026-10'];
+          renderCloud();await renderCloudLoad();
+          const t=$('cloudInfo').innerText+'\\n'+$('cloudLoad').innerText;cloud.user=null;delete state.months['2026-10'];
           $('pYear').value='2026';$('pMonth').value='11';return t;
         }""")
-        assert '2026-12 尚無資料；最大月份 2026-10 約 1,000 KB' in text,text
+        assert '2026-12 尚無資料；最大月份 2026-10 約' in text,text
         assert '2026-10 已接近單月同步上限' in text,text
         assert '最後同步：2026-12-10 13:17' in text,text
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
