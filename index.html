@@ -161,6 +161,22 @@ table.data th:first-child,table.data td:first-child{text-align:left}
 #attTable th:first-child{background:var(--panel)}
 .history-part{margin:18px 0 6px;font-size:14px}
 .annual-leave-board{margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.annual-leave-board table.data{min-width:0}.annual-leave-board td,.annual-leave-board th{white-space:nowrap}
+.annual-leave-board th:first-child,.annual-leave-board td:first-child{position:sticky;left:0;z-index:1;background:var(--paper)}
+.annual-leave-board th:first-child{background:var(--panel)}
+#annualAttendanceReport select{min-height:40px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;font-size:14px;max-width:100%}
+#annualAttendanceReport details>summary{cursor:pointer;padding:8px 0}
+@media(max-width:640px){
+#attTable td:first-child .pill{display:block;width:max-content;margin:3px 0 0}
+#attTable .btn.tiny,#v-slip .btn.tiny{min-height:36px}#attTable td.editable input{min-height:36px}
+.annual-leave-board td,.annual-leave-board th{padding:8px 8px}
+}
+@media(max-width:560px){
+.wb-person{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 12px}
+.wb-person h3{margin:0}.wb-person p.wb-gross{margin:0 0 0 auto}
+.wb-person ul,.wb-person .wb-actions{flex:1 1 100%;margin:0}.wb-person ul{padding-left:1.2em}
+.wb-person .wb-actions .wb-action{flex:1 1 0;text-align:center}
+}
 table.data tr:last-child td{border-bottom:none}
 table.data td.num,table.data th.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 table.data input{width:80px;font-family:var(--mono);font-size:13px;padding:5px 7px;border:1px solid var(--line-strong);border-radius:6px;text-align:right}
@@ -575,7 +591,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       <span style="font-size:12.5px;color:var(--ink-soft)">缺勤轉請假：按實際分鐘，不進位</span>
       <button class="btn ghost sm" id="absAnnualBtn" onclick="openAbs(false,'annual')">120 分鐘內出勤處理</button><button class="btn ghost sm" id="absBtn" onclick="openAbs()">缺勤人工審批</button><button class="btn danger sm" onclick="clearMonth()">清除本月出勤</button></div>
     <p style="font-size:12.5px;color:var(--muted);margin:0 0 8px">假別欄會顯示本月已登記的時數；點時數可核對日期和來源。主管代登與已帶入考勤的員工假單不用重填。休息日請假另列，不算作一般假別時數。黃底欄位僅供未分日的手動補登。「應出勤」可打開逐日出勤日曆。</p>
-    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button></p>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 14px"><span id="attLeaveSyncStatus"></span> <button type="button" class="btn ghost tiny" onclick="openLeaveCloseReview()">查看主管審核</button> <button type="button" class="btn ghost tiny" onclick="openLeaveSummary()">全年假別總表</button></p>
     <div class="tbl-wrap">
       <table class="data" id="attTable">
         <thead><tr>
@@ -632,7 +648,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
       </form>
     </div>
     <div class="card pad">
-      <div class="ld-bar"><h3>本月請假紀錄 <span id="ldMonth"></span></h3><button class="btn ghost sm" type="button" id="ldCalendar">到出勤日曆查看或更正</button></div>
+      <div class="ld-bar"><h3>本月請假紀錄 <span id="ldMonth"></span></h3><span style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn ghost sm" type="button" onclick="openLeaveSummary()">全年假別總表</button><button class="btn ghost sm" type="button" id="ldCalendar">到出勤日曆查看或更正</button></span></div>
       <p id="ldMonthLock" class="ld-note warn" hidden>本月薪資已核定，只能查看。</p>
       <p id="ldEditNote" class="ld-note" hidden>如需更正從這裡新增的請假，請到出勤日曆刪除原紀錄，再重新登記。</p>
       <p id="ldListNote" class="ld-note" hidden></p>
@@ -715,7 +731,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
   </div>
   <div class="card pad no-print" style="margin-top:16px">
     <details id="annualAttendanceSection">
-      <summary><b>年度出缺勤統計</b></summary>
+      <summary><b>年度出缺勤統計（全員假別總表）</b></summary>
       <p>使用上方所選年度。只讀已確認薪資的快照，舊資料缺明細會標示，不以目前考勤回填。</p>
       <div id="annualAttendanceReport"></div>
     </details>
@@ -799,6 +815,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 <section class="view" id="v-leave">
   <h2 class="vh">特休總覽</h2>
   <p class="vlead">以計薪月份月底（或離職日）為基準，依各員工的特休制度與「特休明細」累計已休。曆年制員工的未休特休於 <b>12 月薪資</b>結算（列入審核），依施行細則 §24-1 於次月發薪日發給。</p>
+  <p class="no-print" style="margin:0 0 12px"><button type="button" class="btn ghost sm" onclick="openLeaveSummary()">查看全年各假別總表（病假、事假、特休…）</button></p>
   <div id="leaveBanner"></div>
 
   <div class="card pad">
@@ -1356,7 +1373,7 @@ function maybeSetPeriod(dates){const t={};dates.forEach(d=>{const x=pd(d);if(x!=
   const [y,mo]=best.split('-').map(Number);$('pYear').value=y;$('pMonth').value=mo;setPayDateDefault();toast('已依出勤資料設為 '+y+' 年 '+mo+' 月計薪');}
 
 $('stepNav').addEventListener('click',ev=>{const b=ev.target.closest('.step');if(!b)return;
-  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));b.classList.add('active');
+  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));b.classList.add('active');b.scrollIntoView?.({block:'nearest',inline:'center'});
   $('wbReturn').hidden=b.dataset.v==='workbench'||!workbenchOrigin;
   if(activeView()==='history'&&b.dataset.v!=='history'){clearArchiveCloudList();clearMonthArchivePreview();archiveBoxMessage('');clearHistoryDetails();}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+b.dataset.v).classList.add('on');if(b.dataset.v==='workbench'&&workbenchOrigin)workbenchRefocus();else renderActive();});
@@ -5481,6 +5498,15 @@ function clearHistoryDetails(){
   if($('payCompanySummary'))$('payCompanySummary').onclick=null;
   if($('payCompanyMonth'))$('payCompanyMonth').replaceChildren();
   for(const id of ['payHistoryPerson','payCostPerson'])if($(id))$(id).replaceChildren();
+}
+function openLeaveSummary(){
+  document.querySelector('.step[data-v="history"]').click();
+  if(activeView()!=='history')return;
+  switchHistoryPanel('annual');
+  const year=curYM().slice(0,4),pick=$('histYear');
+  if([...pick.options].some(o=>o.value===year)&&pick.value!==year){pick.value=year;renderHistory();}
+  const section=$('annualAttendanceSection');section.open=true;section.ontoggle?.();
+  section.scrollIntoView?.({block:'start'});
 }
 function switchHistoryPanel(key){
   if(!['month','annual','premiums'].includes(key))return;
