@@ -6,6 +6,8 @@ const labels={pending:'待審核',needsProof:'待補證明',approved:'已核准�
 const rejectionReasons=Object.freeze({"wrongDateOrHours":"日期或時段有誤，請修正後重新申請。","wrongLeaveType":"假別有誤，請改用正確假別重新申請。","duplicateRequest":"這張假單與既有申請重複，請查看原假單。","discussWithManager":"這張假單需要另行確認，請聯絡主管。"});
 const rejectionLabel=code=>Object.hasOwn(rejectionReasons,code)?rejectionReasons[code]:'';
 const limit=650000;
+// Same length as leaseMs in leave-functions/identity.cjs.
+const journalLeaseMs=10*60*1000;
 const value=(x)=>String(x??'');
 const validMonth=ym=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym);
 const make=(tag,content)=>{const e=document.createElement(tag);if(content!=null)e.textContent=content;return e;};
@@ -173,14 +175,17 @@ export async function mountLeave(root,mode,integrate,settlement){
     if(closed||!journalAuth?.currentUser)throw Error('請重新登入教室日誌帳號。');
     const current=journalAuth.currentUser,started=loginRev;
     const idToken=await current.getIdToken(forceRefresh);
+    // Count the lease from this phone's own clock, taken before the request leaves.
+    // The server enforces the real expiry with its own time; a phone clock that is off must not block login.
+    const sentAt=Date.now();
     const response=await fetch(cfg.journalExchangeUrl,{method:'POST',headers:{Authorization:'Bearer '+idToken},
       credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
     if(!response.ok)throw Error(response.status===401?'帳號未開通請假或需要更新教室日誌密碼，請洽主管。':'驗證服務暫時無法連線，請稍後再試。');
     const data=await response.json();
-    if(closed||started!==loginRev||journalAuth.currentUser!==current||!Number.isSafeInteger(data.until)||data.until<=Date.now()||data.until>Date.now()+660_000||typeof data.token!=='string')throw Error('請重新登入。');
+    if(closed||started!==loginRev||journalAuth.currentUser!==current||!Number.isSafeInteger(data.until)||typeof data.token!=='string')throw Error('請重新登入。');
     await au.signInWithCustomToken(auth,data.token);
     if(closed||started!==loginRev){await signOutAll();return;}
-    scheduleRefresh(data.until);
+    scheduleRefresh(sentAt+journalLeaseMs);
   }
   function showLogin(message=''){
     base();say(message||staffLoginMessage);staffLoginMessage='';
