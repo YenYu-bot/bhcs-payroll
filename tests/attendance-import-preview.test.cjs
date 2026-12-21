@@ -19,7 +19,7 @@ state.employees=[mk('x','01','測試甲'),mk('y','02','測試乙'),mk('z','03','
 attendanceJournalRoster={rows:state.employees.map(e=>({name:e.name,account:'synthetic_'+e.id})),expires:Date.now()+600000,epoch:dataEpoch};
 state.months['2027-02']={x:{days:[{date:'2027-02-01'}]},z:{confirmed:true,snapshot:{net:99},days:[]},p:{days:[{leaveDesk:true}]}};
 localDB.ready=true;let writes=0;
-save=()=>writes++;renderAtt=openAbs=toast=()=>{};
+save=()=>{writes++;return true;};renderAtt=openAbs=toast=()=>{};
 const head=['員工編號','中文姓名','日期','打卡'];
 const punch=[head,['99','測試甲','2027/2/1','09:00'],['','','','17:00'],['01','測試乙','2027-02-01','10:00'],['','','','17:00'],['03','測試已確認','2027-02-01','09:00'],['04','測試請假','2027-02-01','09:00'],['99','測試甲','2027-02-02','09:00'],['','','','17:00']];
 const original=JSON.stringify(state);
@@ -120,5 +120,35 @@ const enc=s=>{const b=Buffer.from(s);return b.buffer.slice(b.byteOffset,b.byteOf
  run('clearAttendanceJournalRoster()');
  assert.equal(t('attendanceJournalRoster'),null);
  assert.equal(t('writes'),2);
+ // Deferred persistence must not announce success or re-apply the import when explicitly retried.
+ run(`
+   attendanceJournalRoster={rows:state.employees.map(e=>({name:e.name,account:'synthetic_'+e.id})),expires:Date.now()+600000,epoch:dataEpoch};
+   const pendingSave=[];let nextCalls=0;save=()=>{writes++;return new Promise(resolve=>pendingSave.push(resolve));};
+   leavePortalRecheck=()=>{nextCalls++;};
+   ingestRows(simple('正常',4),'controlled-save.csv');
+ `);
+ context.confirm=()=>true;
+ const staged=context.commitAttendanceImport(true);
+ assert.match(msg(),/正在保存/);assert.doesNotMatch(msg(),/匯入成功|核對已核准的假單/);
+ assert.equal(t('nextCalls'),0);assert.equal(context.commitAttendanceImport(true),false);
+ const recordCount=t('state.months["2027-02"].q.days.length');
+ const noDuplicateLog=t('state.log.length');
+ run('pendingSave.shift()(false)');
+ assert.equal(await staged,false);
+ assert.match(msg(),/尚未安全保存/);assert.match(msg(),/重試儲存/);assert.doesNotMatch(msg(),/匯入成功|核對已核准的假單/);
+ assert.equal(t('attendanceCanImport()'),false);
+ const retry=context.retryPayrollSave();
+ assert.equal(context.retryPayrollSave(),false); // second request does not queue a write
+ run('pendingSave.shift()(true)');
+ assert.equal(await retry,true);assert.match(msg(),/出勤匯入成功|打卡匯入成功/);
+ assert.deepEqual(t('[state.months["2027-02"].q.days.length,state.log.length,nextCalls]'),[recordCount,noDuplicateLog,1]);
+ assert.equal(t('attendanceCanImport()'),true);
+ // A completed save from a different data view must not flash success or continue to leave review.
+ run(`ingestRows(simple('正常',5),'stale-save.csv');`);
+ const stale=context.commitAttendanceImport(true);
+ assert.match(msg(),/正在保存/);
+ run('dataEpoch++;pendingSave.shift()(true)');
+ assert.equal(await stale,false);
+ assert.doesNotMatch(msg(),/匯入成功/);assert.equal(t('nextCalls'),1);
  console.log('PASS fresh journal roster three-way name-only attendance preview; exact impact and month; fail/cancel/stale atomic; synthetic CSV and XLSX readers; last async read wins');
 })().catch(e=>{console.error(e);process.exitCode=1});

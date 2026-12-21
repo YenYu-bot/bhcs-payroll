@@ -11,7 +11,7 @@ inputs.pMonth.value='11';inputs.pYear.value='2026';
 run(`
 const ym='2026-11',sat='2026-11-07',mon='2026-11-09';
 localDB.ready=true;
-save=renderSlips=renderAtt=toast=()=>{};
+save=()=>true;renderSlips=renderAtt=toast=()=>{};
 function fixture({work=true,academic=false,noBalance=false}={}){
   state={version:3,settings:DEF_SETTINGS(),employees:[],months:{}};
   const e={id:'SYN',empNo:'SYN-01',name:'合成休息日員工',payType:'monthly',base:36000,hourBasis:'punch',hire:'2024-01-01',sched:defaultSched(),fixedItems:[],leaveSystem:'anniv',yearEnd:'pay'};
