@@ -2370,9 +2370,32 @@ function processLate(e,r,ym,LS){e=datedSalary(e,ym);const L=lateRaw(e,r);let pol
   return L;}
 
 /* ===== 病假年度累計 ===== */
-function leaveBefore(e,ym){const y=ym.slice(0,4);let s=0,mn=0;
-  Object.keys(state.months).forEach(k=>{if(k.slice(0,4)===y&&k<ym){const r=peekRec(e.id,k);if(r){const L=monthLeave(e,ordinaryOutsideUnresolvedRest(e,k,r),k);s+=!isHourly(e)&&r.confirmed&&Number.isFinite(r.snapshot?.leave?.sickDayUnits)?r.snapshot.leave.sickDayUnits:L.ordinarySickDays+L.protectedSick/HPD+(!r.confirmed?L.fullLeaveDays.protectedSick:0);mn+=L.menstrual;}}});
+function leaveBefore(e,ym,legacySick=[]){const y=ym.slice(0,4);let s=0,mn=0;
+  for(const k of Object.keys(state.months)){
+    if(k.slice(0,4)!==y||k>=ym)continue;
+    const r=peekRec(e.id,k);if(!r)continue;
+    const L=monthLeave(e,ordinaryOutsideUnresolvedRest(e,k,r),k),saved=r.snapshot?.leave;
+    const exact=!isHourly(e)&&r.confirmed&&Number.isFinite(saved?.sickDayUnits);
+    const units=exact?saved.sickDayUnits:L.ordinarySickDays+L.protectedSick/HPD+(!r.confirmed?L.fullLeaveDays.protectedSick:0);
+    s+=units;mn+=L.menstrual;
+    if(!isHourly(e)&&r.confirmed&&!exact&&(L.sick>0||saved?.sick>0)){
+      const shown=Number.isFinite(saved?.sick)&&saved.sick>=0?saved.sick:null;
+      legacySick.push({month:k,shown,recalculated:units,hours:L.sick,dated:L.sickShiftLines,issues:L.sickShiftIssues});
+    }
+  }
   return {sick:s,men:mn/HPD};}
+// A legacy slip's rounded day display is only evidence of a possible range, never a replacement for exact day units.
+function legacySickCapReview(legacy,prior,cap,current){
+  if(!(current>0)||!legacy.length)return null;
+  const known=prior-legacy.reduce((n,x)=>n+x.recalculated,0);
+  const low=legacy.reduce((n,x)=>n+(x.shown==null?0:Math.max(0,x.shown-0.005)),known);
+  const high=legacy.reduce((n,x)=>x.shown==null?Infinity:n+x.shown+0.005,known);
+  const half=p=>Math.min(current,Math.max(0,cap-p));
+  if(Math.max(half(low),half(high),half(prior))-Math.min(half(low),half(high),half(prior))<=1e-8)return null;
+  const days=n=>Number(n.toFixed(6))+' 日';
+  const records=legacy.map(x=>x.month+'：舊薪資單 '+(x.shown==null?'未記錄日數':days(x.shown)+'（顯示值）')+'，依現存明細換算 '+days(x.recalculated));
+  return '下列已確認月份未保存精確病假日數：'+records.join('；')+'。按現存明細試算，本月前累計 '+days(prior)+'，本月半薪 '+days(half(prior))+'、逾上限 '+days(current-half(prior))+'；歷史基準不同可能改變分配。請比對原始假單、當時班表及核薪依據；核實與本次試算相符才確認，無法核實或不符先不要確認。舊薪資單不會變更，不可用四捨五入的顯示值當精確日數。若無法核實，請保留待審核；可選「不採用逾額扣薪」先看半薪試算，但不會解除本項核對。';
+}
 
 // 生理假前3日按實際請假日期核對，不以8小時折算曆日；僅讀歷史，不修改已確認快照。
 function menstrualAllocation(e,ym,current){
@@ -2857,7 +2880,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   let annualShortH=D2((LS.partialShort[ym]||0)*HPD);
   if(annualShortH>0&&decide('annualShort','特休不足（非整天不可預支）改以事假計',`不滿一天的特休超過剩餘 ${annualShortH} 小時，改以事假計；不採用則該時數不扣薪（視為公司給假，不另扣特休）`,0,'s'+annualShortH)==='no')annualShortH=0;
   const perD=ML.personalDays+annualShortH/HPD;
-  const prior=leaveBefore(e,ym),ratio=hrly?Math.min(1,Math.max(0,+e.ptRatio||1)):1,sickCap=30*ratio,menCap=3;
+  const legacySick=[],prior=leaveBefore(e,ym,legacySick),ratio=hrly?Math.min(1,Math.max(0,+e.ptRatio||1)):1,sickCap=30*ratio,menCap=3;
   const menstrual=menstrualAllocation(e,ym,r);
   const {ownDays,exDays,priorExDays,...menstrualReviewBasis}=menstrual;
   const fullMonthlyMen=!hrly&&!menstrual.issues.length;
@@ -2868,9 +2891,17 @@ function computeLive(e,ym,r,budgetEvidence=null){
   // Same-month leave is not used to retroactively move earlier sick leave into the unpaid band.
   const sickAll=sickD+menEx,sickForPay=fullMonthlyMen?sickD:sickAll;
   const sickHalf=Math.min(sickForPay,Math.max(0,sickCap-sickPrior)),sickFull=sickForPay-sickHalf;
+  const legacySickDetail=legacySickCapReview(legacySick,sickPrior,sickCap,sickForPay);
+  if(legacySickDetail){
+    warns.push(legacySickDetail);
+    decide('legacySickCap','逐項核對歷史病假半薪額度',legacySickDetail,0,JSON.stringify({v:1,ym,legacySick,sickPrior,sickCap,sickForPay}),true);
+    reviews.at(-1).opts=[['ok','已核對原始資料，與本次試算一致']];
+  }else if(legacySick.length&&sickForPay>0){
+    warns.push('已確認的 '+legacySick.map(x=>x.month).join('、')+' 未存精確病假日數；依現存明細試算與舊顯示值可能的範圍比較，不影響本月半薪與逾上限的分配。');
+  }
   if(ML.fullPersonalDates.length)warns.push('整日事假按日薪：'+ML.fullPersonalDates.map(x=>x.date+'（'+ldDurationText(x.h)+'）').join('、')+'，每班按 1 天核算。');
   if(fullMonthlyMen&&menD)warns.push('整日生理假按日薪的一半扣發，保留實際請假時數。');
-  let sickDeduct=0,menDeduct=0,personalDeduct=0,absentDeduct=0,hourPay=0,paidHolPay=0,halfPay=0;
+  let sickDeduct=0,menDeduct=0,personalDeduct=0,absentDeduct=0,hourPay=0,paidHolPay=0,halfPay=0,legacyOverCapNotApplied=false;
   absentDeduct=hrly?0:wageDeductionYuan(hr*A.absentH);
   const absentOK=!A.absent||decide('absent','曠職扣薪並取消全勤',`曠職 ${A.absent} 天 ${D2(A.absentH)} 小時`,absentDeduct,JSON.stringify({v:2,absent:A.absent,h:A.absentH,hr,att:r.att,days:r.days,perfectReview:rv.perfect&&rv.perfect.d==='no'?rv.perfect.v:null,perfectOverride:r.overrides&&r.overrides['全勤獎金']}))!=='no';
   if(!absentOK)absentDeduct=0;
@@ -2928,7 +2959,9 @@ function computeLive(e,ym,r,budgetEvidence=null){
     sickDeduct=wageDeductionYuan(dw*(0.5*sickHalf+sickFull));
     menDeduct=wageDeductionYuan(dw*0.5*(fullMonthlyMen?menD:menOwn));
     const nh=sickDeduct-wageDeductionYuan(dw*0.5*(sickHalf+sickFull));
-    if(decide('sickUnpaid','病假逾年度 30 日改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾 30 日部分 ${D2(sickFull)} 日全額扣薪`,nh,nh?JSON.stringify({v:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual:menstrualReviewBasis,days:r.days,att:r.att,absChoice:r.absChoice}):null)==='no')sickDeduct-=nh;
+    const sickUnpaidChoice=decide('sickUnpaid','病假逾年度 30 日改不給薪',`本年病假累計 ${D2(sickPrior+sickAll)} 日，逾 30 日部分 ${D2(sickFull)} 日全額扣薪`,nh,nh?JSON.stringify({v:legacySickDetail?3:2,ym,hrly,dw,ratio,prior,sickD,menD,sickCap,sickFull,menstrual:menstrualReviewBasis,days:r.days,att:r.att,absChoice:r.absChoice,...(legacySickDetail?{legacySick}:{})}):null);
+    if(nh&&legacySickDetail)reviews.at(-1).opts=[['ok','核對後採用本月扣薪'],['no','不採用逾額扣薪']];
+    if(sickUnpaidChoice==='no'){sickDeduct-=nh;legacyOverCapNotApplied=!!legacySickDetail;}
     personalDeduct=wageDeductionYuan(dw*(perD+famD+carePersonalD));absentDeduct=wageDeductionYuan(hr*A.absentH);}
   const absentReview=reviews.find(x=>x.key==='absent');if(absentReview)absentReview.amt=absentDeduct;
   if(!absentOK)absentDeduct=0;
@@ -3254,7 +3287,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
     slipAttendance:slipAttendanceDetails(e,ym,r,ordinary,ML,restDates,restLeaveDates,restShort,L.offsetDays>0?LS.lateByDate[ym]||[]:[],reviews.some(x=>x.key==='lateOffset'&&x.st==='pending'),annualWhole.map(x=>x.date)),hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
     annualWholeDates:annualWhole.map(x=>x.date),
-    leave:{annualDayUnits:annualLedgerDays,sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)+ML.fullLeaveDays.protectedSick),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:D2(sickFull)},
+    leave:{annualDayUnits:annualLedgerDays,sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)+ML.fullLeaveDays.protectedSick),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:legacyOverCapNotApplied?0:D2(sickFull)},
     late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,waived:L.waived,waivedMin:L.waivedMin,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback,legacyOffsets:L.offsetDays>0?LS.lateByDate[ym]||[]:[]},
     pensionEr,pr,overridden:ovList,confirmed:!!r.confirmed,locked:false,
     leaveCur:LS.cur?{label:LS.cur.label,start:LS.cur.start,end:LS.cur.end,days:LS.cur.days,carryIn:LS.cur.carryIn,negIn:D2(LS.cur.negIn||0),used:D2(LS.cur.used)}:null};}
@@ -5301,7 +5334,9 @@ function editAnnualNegReview(eid,d){
   }catch(err){toast(err.message);return false;}
 }
 function setReview(eid,key,d){if(key==='annualNeg')return editAnnualNegReview(eid,d);const e=emp(eid),c=computeLive(e,curYM(),mrec(eid)),it=c.reviews.find(x=>x.key===key);if(!it)return;
-  const m=mrec(eid);if(m.confirmed)return;m.reviews=m.reviews||{};m.reviews[key]={d,v:it.sig,t:new Date().toISOString()};
+  const m=mrec(eid);if(m.confirmed)return;
+  if(key==='legacySickCap'&&(d!=='ok'||!confirm('已依原始假單、當時班表與核薪依據核對，與本月試算相符？這項確認不會更改舊薪資單。')))return;
+  m.reviews=m.reviews||{};m.reviews[key]={d,v:it.sig,t:new Date().toISOString()};
   const optL=it.opts&&(it.opts.find(o=>o[0]===d)||[])[1];
   addLog(optL?'審核：'+optL:d==='ok'?'審核通過':'審核不採用',`${it.label}${it.amt?'（'+N(it.amt)+'）':''}：${it.detail}`,curYM(),eid);save();renderSlips();}
 function approveAll(eid){const e=emp(eid),m=mrec(eid);if(m.confirmed)return;const c=computeLive(e,curYM(),m);m.reviews=m.reviews||{};let n=0;
