@@ -44,4 +44,69 @@ const tests={
 };
 const expected=[[40000,3250,4000,0],[4000,0,445,40445],[40000,38605/240,2605,1395,0],[125,true,true],[400,4000,40400],[1000,0,0,0,0],[1000,967],[0,true,true,3000,39000/240],[0,true],[0,3000,true,3000,true],[true,true,true],[12345,true,1],[38500,500,2000,0],[500,1000,null,417],[41000,1429,2571,1000],[40000,0,4000],[710,3290,1146,41146],[4000,0,600,40600],[4000,0,40000],[40000,2279,1721,true],112,[40000,38605,0,1500,4000,4000,1500,false],[true,true,false,true],[true,4000,true,true,2],['ok','pending']];
 let i=0;for(const [name,body] of Object.entries(tests)){const out=JSON.parse(vm.runInContext('JSON.stringify((()=>{'+body+'})())',context));assert.deepEqual(out,expected[i++],name);console.log('PASS',name);}
+
+/* 只用合成資料，確認舊薪資單缺少精確病假日數時不會靜默通過。 */
+const legacyFixture=`
+const ym='2026-12',date='2026-12-07',history='2026-11';
+const {e,r}=setup(ym,{mode:'standard'});
+e.sched.d1={type:'work',start:'09:00',end:'15:30'};
+const sickDay=date=>({date,status:'sick',kind:'work',hours:3.25});
+const prior=blankRec(),old=blankRec();
+prior.att.sick=236;state.months['2026-10']={[e.id]:prior};
+old.confirmed=true;old.snapshot={leave:{sick:0.41}};
+old.days=[sickDay('2026-11-02')];state.months[history]={[e.id]:old};
+r.days=[sickDay(date)];
+const calc=()=>computeLive(e,ym,r), item=(c,key='legacySickCap')=>c.reviews.find(x=>x.key===key),
+  sickDed=c=>c.deducts.find(([key])=>key==='病假扣薪')[1];
+`;
+const legacyCases=[
+ ['缺少精確值且可能跨門檻：舊快照不變、既有草稿金額與未核對狀態正確', `
+   const before=JSON.stringify(old),c=calc(),q=item(c),u=item(c,'sickUnpaid');
+   return [q.st,q.ack,q.opts[0][0],u.st,u.opts.map(x=>x[0]),q.detail.includes('2026-11'),q.detail.includes('0.41 日（顯示值）'),q.detail.includes('換算 0.5 日'),sickDed(c),JSON.stringify(old)===before];
+ `, ['pending',true,'ok','pending',['ok','no'],true,true,true,600,true]],
+ ['有核定精確值：沿用精確值，不增加歷史審核，不從 0.41 反推', `
+   old.snapshot.leave.sickDayUnits=3.25/8;
+   const before=JSON.stringify(old),c=calc();
+   return [Boolean(item(c)),leaveBefore(e,ym).sick,sickDed(c),JSON.stringify(old)===before];
+ `, [false,29.90625,543,true]],
+ ['遠低於上限只提示，不擋無關薪月份；沒有當月病假也不擋', `
+   prior.att.sick=8;const c=calc();prior.att.sick=236;r.days=[];const d=calc();
+   return [Boolean(item(c)),c.warns.some(x=>x.includes('不影響本月半薪')),Boolean(item(d)),d.warns.some(x=>x.includes('未存精確病假日數'))];
+ `, [false,true,false,false]],
+ ['舊數字缺失而有時數證據須核對；其他已知月份已用盡額度則不攔', `
+   delete old.snapshot.leave.sick;const c=calc();prior.att.sick=240;const d=calc();
+   return [item(c).detail.includes('未記錄日數'),item(c).st,Boolean(item(d))];
+ `, [true,'pending',false]],
+ ['1 月不把上一年舊月份帶入本年', `
+   const jan=blankRec();jan.att.sick=4;state.months['2027-01']={[e.id]:jan};
+   const c=computeLive(e,'2027-01',jan);
+   return [leaveBefore(e,'2027-01').sick,Boolean(item(c)),Boolean(item(c,'sickUnpaid'))];
+ `, [0,false,false]],
+ ['顯示值貼近分界也須核對；其他薪資審核不能一鍵代替', `
+   old.snapshot.leave.sick=0.50;
+   const original={curYM,toast,renderSlips,save,addLog};
+   curYM=()=>ym;toast=()=>{};renderSlips=()=>{};save=()=>{};addLog=()=>{};
+   try { approveAll(e.id);const c=calc();return [item(c).st,item(c,'sickUnpaid').st]; }
+   finally { ({curYM,toast,renderSlips,save,addLog}=original); }
+ `, ['pending','pending']],
+ ['取消不寫；逐項確認原始基準與扣薪；歷史資料改動後兩項重審', `
+   const original={curYM,toast,renderSlips,save,addLog};let accept=false,confirms=0;
+   const keep=globalThis.confirm;globalThis.confirm=()=>{confirms++;return accept;};
+   curYM=()=>ym;toast=()=>{};renderSlips=()=>{};save=()=>{};addLog=()=>{};
+   try {
+     const before=JSON.stringify(old);setReview(e.id,'legacySickCap','no');setReview(e.id,'legacySickCap','ok');
+     const canceled=item(calc()).st;
+     setReview(e.id,'sickUnpaid','no');const halfOnly=calc();accept=true;
+     setReview(e.id,'legacySickCap','ok');setReview(e.id,'sickUnpaid','ok');const accepted=calc();
+     const keepOld=JSON.stringify(old)===before;
+     old.snapshot.leave.sick=0.40;const changed=calc();
+     return [confirms,canceled,sickDed(halfOnly),halfOnly.leave.sickFullDays,item(halfOnly).st,item(accepted).st,item(accepted,'sickUnpaid').st,item(changed).st,item(changed,'sickUnpaid').st,keepOld];
+   }finally{({curYM,toast,renderSlips,save,addLog}=original);globalThis.confirm=keep;}
+ `, [2,'pending',300,0,'pending','ok','ok','pending','pending',true]],
+];
+for(const [name,body,expected] of legacyCases){
+ const out=JSON.parse(vm.runInContext('JSON.stringify((()=>{'+legacyFixture+body+'})())',context));
+ assert.deepEqual(out,expected,name);console.log('PASS',name);i++;
+}
+
 console.log(i+' passed');
