@@ -466,7 +466,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </div>
 <main inert>
 <div id="saveBanner" class="no-print" role="alert" style="display:none;background:#fff4e5;border:1px solid #f0c27b;border-radius:10px;padding:10px 16px;margin-bottom:16px">
-  <span id="saveBannerTxt"></span> <button class="btn ghost sm" onclick="save()">重試儲存</button> <button class="btn ghost sm" onclick="exportData()">匯出目前資料</button></div>
+  <span id="saveBannerTxt"></span> <button class="btn ghost sm" onclick="retryPayrollSave()">重試儲存</button> <button class="btn ghost sm" onclick="exportData()">匯出目前資料</button></div>
 <div id="cloudBanner" class="no-print" style="display:none;align-items:center;gap:12px;background:#fff4e5;border:1px solid #f0c27b;border-radius:10px;padding:10px 16px;margin-bottom:16px;font-size:13.5px">
   <span id="cloudBannerTxt" style="flex:1"></span><button class="btn primary sm" onclick="cloudReload()">載入雲端版本</button><button class="btn ghost sm" onclick="cloudOverwrite()">以本機覆蓋雲端</button></div>
 
@@ -3645,6 +3645,7 @@ function defaultSched(){const s={};for(let i=0;i<7;i++)s['d'+i]={type:i===0?'off
 $('attFile').addEventListener('change',ev=>handleFile(ev.target.files[0]));
 const drop=$('drop');
 $('attChoose').addEventListener('click',()=>{
+ if(currentAttendanceImportWrite())return;
  if(!attendanceCanImport()){attendancePreviewNotice('請先解鎖薪資系統並處理安全儲存提示。');return;}
  if(!currentAttendanceJournalRoster()){attendancePreviewNotice('請先完成第 1 步：由主管從教室日誌傳送名冊。');return;}
  $('attFile').click();
@@ -3785,16 +3786,16 @@ function derivePunch(days,e){const hol=employeeHolidaySet(e),ty=typhoonSet(),out
     if(status==='work'&&kind==='work'&&!electionDay26(dt)&&!isTy&&g.start){const late=Math.max(0,inn-timeToMin(g.start)),early=g.end?Math.max(0,timeToMin(g.end)-outT):0;if(late>0||early>0)lateEvents.push({date:dt,late,early});}});
   return {days:out,lateEvents,workHours:+(workMin/60).toFixed(2)};}
 
-let attendancePreview=null,attendanceReadSeq=0;
+let attendancePreview=null,attendanceReadSeq=0,attendanceImportWrite=null;
 let attendanceJournalRoster=null,attendanceJournalPending=null,attendanceJournalExpiry=null;
 const ATTENDANCE_JOURNAL_TTL=10*60*1000;
 function renderAttendanceImportSteps(){
  const steps=$('attendanceImportSteps'),choose=$('attChoose');
  if(!steps?.children||!choose)return;
- const ready=!!currentAttendanceJournalRoster();
- const step=!ready?1:attendancePreview?3:2;
+ const ready=!!currentAttendanceJournalRoster(), writing=!!currentAttendanceImportWrite();
+ const step=!ready?1:attendancePreview||writing?3:2;
  [...steps.children].forEach((el,i)=>{if(i+1===step)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');});
- choose.setAttribute('aria-disabled',String(!ready));
+ choose.setAttribute('aria-disabled',String(!ready||writing));
 }
 function attendanceJournalNotice(msg){$('attendanceJournalStatus').textContent=msg;renderAttendanceImportSteps();}
 function clearAttendanceJournalRoster(){
@@ -3812,6 +3813,7 @@ function validAttendanceJournalRoster(rows){
    typeof r.account==='string'&&/^[a-z0-9_-]{3,64}$/.test(r.account)&&r.account!=='admin');
 }
 function requestAttendanceJournalRoster(){
+ if(currentAttendanceImportWrite())return;
  if(!attendanceCanImport()){attendanceJournalNotice('請先解鎖薪資系統並處理安全儲存提示。');return;}
  clearAttendanceJournalRoster();
  const nonce=crypto.randomUUID(),dest=new URL('/bhcs-system/',location.origin);
@@ -3846,9 +3848,10 @@ function currentAttendanceJournalRoster(){
  return attendanceJournalRoster?.epoch===dataEpoch&&Date.now()<attendanceJournalRoster.expires?attendanceJournalRoster:null;
 }
 
-function attendanceCanImport(){return localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.freezeCount;}
-function attendancePreviewNotice(msg,leaveNext=false){renderAttendanceImportSteps();$('parseMsg').innerHTML='<p role="status">'+esc(msg)+'</p>'+(leaveNext?'<button type="button" class="btn primary" onclick="openLeaveCloseReview()">核對已核准的假單</button>':'');}
-function cancelAttendanceImport(){attendanceReadSeq++;attendancePreview=null;attendancePreviewNotice('已取消匯入，出勤及月份皆未變更。');}
+function currentAttendanceImportWrite(){return attendanceImportWrite?.epoch===dataEpoch?attendanceImportWrite:null;}
+function attendanceCanImport(){return !currentAttendanceImportWrite()&&localDB.ready&&!sec.locked&&!sec.locking&&!persistence.loadBlocked&&!persistence.external&&!persistence.freezeCount;}
+function attendancePreviewNotice(msg,leaveNext=false,retry=false){renderAttendanceImportSteps();$('parseMsg').innerHTML='<p role="status">'+esc(msg)+'</p>'+(leaveNext?'<button type="button" class="btn primary" onclick="openLeaveCloseReview()">核對已核准的假單</button>':'')+(retry?'<button type="button" class="btn ghost" onclick="retryPayrollSave()">重試儲存</button>':'');}
+function cancelAttendanceImport(){if(currentAttendanceImportWrite())return;attendanceReadSeq++;attendancePreview=null;attendancePreviewNotice('已取消匯入，出勤及月份皆未變更。');}
 async function handleFile(f){
  if(!f||!attendanceCanImport())return;
  if(!currentAttendanceJournalRoster()){$('attFile').value='';return attendancePreviewNotice('請先按「從教室日誌讀取名冊」，由主管確認傳送後再選檔。');}
@@ -3934,6 +3937,7 @@ function planAttendanceImport(e,old,delta,dates,isPunch){
  return {changes:[...changes],missing,absentMin,reductions,recheck:[...dayChanges].filter(d=>old?.absChoice?.[d]),patch:{days,lateEvents,otEvents,absChoice}};
 }
 function ingestRows(rows,fname){
+ if(currentAttendanceImportWrite())return;
  attendancePreview=null;
  try{
    if(!attendanceCanImport())throw Error('目前不能匯入出勤，請重新選檔');
@@ -3989,11 +3993,35 @@ function commitAttendanceImport(partial=false){
  }
  state.months[p.ym]=next;
  if(p.ym!==curYM()){$('pYear').value=+p.ym.slice(0,4);$('pMonth').value=+p.ym.slice(5);setPayDateDefault();}
- addLog(p.isPunch?'匯入打卡檔':'匯入出勤表',p.fname+'：'+writes.length+' 人；更新 '+writes.reduce((n,x)=>n+x.plan.changes.length,0)+' 筆人日'+(partial?'（只更新檔案日期）':''),p.ym);const savedImport=save();renderAtt();
- attendancePreviewNotice((p.isPunch?'打卡匯入成功':'出勤匯入成功')+'：'+p.ym+' 匹配 '+writes.length+' 人；已確認未覆蓋 '+p.entries.filter(x=>x.status==='locked').length+' 人；已有請假登記／計時假日核對未覆蓋 '+p.entries.filter(x=>x.status==='protected').length+' 人。',true);
- if(leavePortalRecheck)void Promise.resolve(savedImport).then(ok=>{if(ok&&curYM()===p.ym)leavePortalRecheck?.();});
- toast('出勤已核算');return true;
+ addLog(p.isPunch?'匯入打卡檔':'匯入出勤表',p.fname+'：'+writes.length+' 人；更新 '+writes.reduce((n,x)=>n+x.plan.changes.length,0)+' 筆人日'+(partial?'（只更新檔案日期）':''),p.ym);
+ // Keep the existing safe-save recovery path: on failure the in-memory edits remain available for retry/export.
+ const job={epoch:dataEpoch,ym:p.ym,saving:false,success:(p.isPunch?'打卡匯入成功':'出勤匯入成功')+'：'+p.ym+' 匹配 '+writes.length+' 人；已確認未覆蓋 '+p.entries.filter(x=>x.status==='locked').length+' 人；已有請假登記／計時假日核對未覆蓋 '+p.entries.filter(x=>x.status==='protected').length+' 人。'};
+ attendanceImportWrite=job;renderAtt();
+ return saveAttendanceImport(job);
 }
+function saveAttendanceImport(job){
+ if(currentAttendanceImportWrite()!==job||job.saving||sec.locked||sec.locking)return false;
+ job.saving=true;
+ attendancePreviewNotice('正在保存 '+job.ym+' 出勤，請稍候。');
+ const finish=ok=>{
+   job.saving=false;
+   // A lock or data replacement can invalidate the view while the save is in flight.
+   if(currentAttendanceImportWrite()!==job||sec.locked||sec.locking)return false;
+   if(ok!==true){
+     attendancePreviewNotice('出勤尚未安全保存。畫面暫時保留本次資料；請勿重新整理或再匯入，先重試儲存或匯出目前資料。',false,true);
+     return false;
+   }
+   attendanceImportWrite=null;
+   const stillInMonth=curYM()===job.ym;
+   attendancePreviewNotice(job.success,stillInMonth);
+   if(stillInMonth&&leavePortalRecheck)void leavePortalRecheck();
+   toast('出勤已核算');return true;
+ };
+ const onError=err=>{reportSaveError(err);return finish(false);};
+ let result;try{result=save();}catch(err){return onError(err);}
+ return result?.then?result.then(finish,onError):finish(result);
+}
+function retryPayrollSave(){const job=currentAttendanceImportWrite();return job?saveAttendanceImport(job):save();}
 
 function clearMonth(){const ym=curYM();
   const protectedCount=Object.values(state.months[ym]||{}).filter(r=>r&&!r.confirmed&&(Object.keys(r.leavePortalReceipts||{}).length||(r.days||[]).some(d=>d.leavePortalId))).length;

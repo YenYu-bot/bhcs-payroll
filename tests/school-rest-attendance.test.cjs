@@ -23,7 +23,7 @@ context.document.getElementById=id=>byId[id]??node;
 run(`
 const ym='2026-08', sat='2026-08-01', key='restShort:'+sat;
 let messages=[];
-save=()=>{};renderSlips=renderAtt=openAbs=()=>{};toast=s=>messages.push(s);
+save=()=>true;renderSlips=renderAtt=openAbs=()=>{};toast=s=>messages.push(s);
 localDB.ready=true;
 function getRest({mode='academic',date=sat,start='09:00',end='12:00',arrival='10:00',departure='12:00',note='WH=02H00'}={}){
  const {e,r}=setup(ym,{mode,attendance:1000,cut:1000},{empNo:'S001',base:35000,perfect:1000,hourBasis:'punch',lateePolicy:'annualOffset'});

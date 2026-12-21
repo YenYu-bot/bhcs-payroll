@@ -17,7 +17,7 @@ vm.runInContext(`
   const targets={'02-06':'02-09','02-07':'02-10','02-28':'03-01','04-04':'04-06','05-01':'04-30','10-10':'10-11','12-25':'12-24'};
   candidate.rows.filter(x=>x.mode==='substitute').forEach(x=>{x.target='2027-'+targets[x.source.slice(5)];x.note='測試約定日期';});
   candidate.coverage='lsa';candidate.regularSchedule=true;recordCalendarPlan(fixture,candidate);
-  det.id='fixture';save=()=>{};renderDet=()=>{};renderAtt=()=>{};openAbs=()=>{};toast=()=>{};addLog=()=>{};
+  det.id='fixture';save=()=>true;renderDet=()=>{};renderAtt=()=>{};openAbs=()=>{};toast=()=>{};addLog=()=>{};
   const setup=(end,month)=>{
     state.months={};
     for(let i=1;i<=5;i++)Object.assign(fixture.sched['d'+i],{start:'13:30',end});
