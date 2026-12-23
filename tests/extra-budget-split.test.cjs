@@ -6,7 +6,7 @@ const ctx={document:{createElement(){return {};},getElementById:get,addEventList
 vm.createContext(ctx);vm.runInContext(src.slice(0,src.indexOf('function bootUI()')),ctx);
 const run=s=>vm.runInContext(s,ctx);
 const t=q=>JSON.parse(run('JSON.stringify('+q+')'));
-assert.match(html,/onclick="openExtraBudget.*額外預算拆分/);
+assert.match(html,/data-pact="openExtraBudget".*額外預算拆分/);
 assert.equal(t('extraBudgetInteger("")'),null);
 assert.equal(t('extraBudgetInteger("0")'),0);
 assert.equal(t('extraBudgetInteger("1.2")'),null);
