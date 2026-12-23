@@ -4300,7 +4300,7 @@ function renderDay(){
   sm+=`<br>缺勤：待確認 <b style="color:${A.pending?'var(--neg)':'inherit'}">${A.pending} 天 ${D2(A.pendingH)}h</b>、曠職 <b>${A.absent} 天 ${D2(A.absentH)}h</b>、漏打卡未補 <b style="color:${A.missing?'var(--neg)':'inherit'}">${A.missing} 天</b>、遲到早退 ${c.late.totalMin} 分`;
   if(A.offWork)sm+=`<br><span style="color:var(--neg)">例假日出勤 ${A.offWork} 天：§40 僅限天災、事變或突發事件，工資加倍並須補假、報主管機關核備。若其實是休息日，請到排班設定調整。</span>`;
   if(A.holidayWork)sm+=`<br><span style="color:var(--gold)">國定假日出勤 ${A.holidayWork} 天：依 §39 計薪；如個別假日已合法調移，依實際適用日認定。</span>`;
-  if(hrly)sm+=`<br>計時工時 <b>${D2(A.regH)}</b> h　＋ 手動調整 <input class="num" type="number" step="0.25" style="width:80px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px" value="${m.att.extraHours||''}"${lock?' disabled':''} onchange="mrec('${e.id}').att.extraHours=+this.value||0;save();renderDet()"> h　＝ 工時工資 <b>${N(val(c.earnings,'工時工資'))}</b>`;
+  if(hrly)sm+=`<br>計時工時 <b>${D2(A.regH)}</b> h　＋ 手動調整 <input class="num" type="number" step="0.25" style="width:80px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px" value="${m.att.extraHours||''}"${lock?' disabled':''} data-eid="${esc(e.id)}" onchange="mrec(this.dataset.eid).att.extraHours=+this.value||0;save();renderDet()"> h　＝ 工時工資 <b>${N(val(c.earnings,'工時工資'))}</b>`;
   if(c.restShort?.length)sm+='<br>休息日加班打卡差額：'+c.restShort.map(q=>esc(q.date)+' 遲到 '+q.late+' 分、早退 '+q.early+' 分'+(q.status==='pending'?'（薪資單待核對）':q.status==='personal'?'（已列全勤）':q.status==='leave'?'（休息日請假給薪另核）':'（不列全勤）')).join('；');
   if(lock)sm+='<br><span class="pill ok">本月薪資單已確認，明細鎖定</span>';
   $('detSummary').innerHTML=sm;}
@@ -4587,12 +4587,12 @@ function renderAdj(){
   body.innerHTML=state.employees.map(e=>{const m=peekRec(e.id,curYM())||blankRec(),c=compute(e),dis=m.confirmed?' disabled':'';
     const badge=c.perfectStatus==='manual'?'<span class="pill gold">手動覆寫</span>':c.perfectStatus==='void'?'<span class="pill warn">取消</span>':c.perfectStatus==='cut'?'<span class="pill gold">病假比例扣</span>':'<span class="pill ok">發放</span>';
     return `<tr><td>${esc(e.name)}${m.confirmed?' <span class="pill ok">已確認</span>':c.pendingReviews?' <span class="pill gold">待審核 '+c.pendingReviews+'</span>':''}</td>
-      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他獎金" value="${m.otherBonus||''}"${dis} oninput="setAdj('${e.id}','otherBonus',this.value)"></td>
-      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他代扣" value="${m.otherDeduct||''}"${dis} oninput="setAdj('${e.id}','otherDeduct',this.value)"></td>
+      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他獎金" value="${m.otherBonus||''}"${dis} data-eid="${esc(e.id)}" oninput="setAdj(this.dataset.eid,'otherBonus',this.value)"></td>
+      <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他代扣" value="${m.otherDeduct||''}"${dis} data-eid="${esc(e.id)}" oninput="setAdj(this.dataset.eid,'otherDeduct',this.value)"></td>
       <td class="num"><button class="btn ghost tiny" data-adj-items="${esc(e.id)}" onclick="openDet(this.dataset.adjItems,'items','table')">${(m.items||[]).length?(m.items.length+' 項 · '+(()=>{const s=m.items.reduce((t,x)=>t+(x.type==='add'?1:-1)*(+x.amount||0),0);return (s>=0?'+':'')+N(s);})()):'新增'} ▸</button></td>
       <td title="${esc(c.perfectNote)}">${badge}</td><td class="num">${c.annualLeft} 天</td>
       <td class="num">${c.annualPay?N(c.annualPay)+' <span class="pill gold">'+c.payDays+'日</span>':'—'}</td>
-      <td class="num" id="net_${e.id}" style="font-weight:700;color:var(--pos)">${N(c.net)}</td></tr>`;}).join('');}
+      <td class="num" id="net_${esc(e.id)}" style="font-weight:700;color:var(--pos)">${N(c.net)}</td></tr>`;}).join('');}
 function setAdj(id,k,v){const e=emp(id),m=peekRec(id,curYM());
   if(!e||m?.confirmed||!['otherBonus','otherDeduct'].includes(k)||!Number.isFinite(+v))return;
   mrec(id)[k]=v===''?0:+v;save();
@@ -6515,7 +6515,7 @@ async function renderCloudLoad(){
 function cloudParts(source=state){const p={core:JSON.stringify({version:source.version,settings:source.settings,employees:source.employees,log:source.log||[]})};
   Object.keys(source.months).forEach(ym=>{p['m_'+ym]=JSON.stringify(source.months[ym]);});return p;}
 function isRecord(x){return x!==null&&typeof x==='object'&&!Array.isArray(x);}
-function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)||!Array.isArray(s.employees)||s.employees.some(e=>!isRecord(e)||typeof e.id!=='string'||!e.id.trim())||!isRecord(s.months)||(s.log!==undefined&&!Array.isArray(s.log)))throw new Error('薪資資料格式不完整');
+function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)||!Array.isArray(s.employees)||s.employees.some(e=>!isRecord(e))||!isRecord(s.months)||(s.log!==undefined&&!Array.isArray(s.log)))throw new Error('薪資資料格式不完整');
   if(s.log&&s.log.some(x=>!isRecord(x)||['t','ym','emp','action','detail'].some(k=>x[k]!==undefined&&typeof x[k]!=='string')))throw new Error('異動紀錄格式錯誤');if(s.settings.seasons!=null&&!isRecord(s.settings.seasons))throw new Error('寒暑假設定格式錯誤');
   const links=s.settings.leaveJournalLinks;
   if(links!==undefined&&(!isRecord(links)||Object.entries(links).some(([uid,b])=>!/^leave_[A-Za-z0-9_-]{16,80}$/.test(uid)||!isRecord(b)||Object.keys(b).some(k=>k!=='employeeId'&&k!=='empNo')||typeof b.employeeId!=='string'||!b.employeeId||b.employeeId.trim()!==b.employeeId||
@@ -6937,7 +6937,7 @@ function openAbs(auto,mode='manual',employeeId=null){const ym=curYM();let n=0;
       const quickActions=x.choice?`<span class="pill ok">${esc(x.choice==='annual'?'已核定特休':x.choice===LATE_WAIVER?LATE_WAIVER_LABEL:ABS_PART[x.choice]||'已處理')}</span>${lock?'':' '+quickBtn('','撤回','ghost')}`:
         lock?'已確認，不可修改':(isHourly(e)||reserveHeld?'':quickBtn('annual','核定特休','primary')+' ')+quickBtn('late','維持遲到早退','ghost')+(reserveHeld&&lateWaiverMinutes(e,r,x.date,ym)?
           ` <button class="btn ghost tiny" onclick="${esc('setLateWaiver('+[e.id,x.date].map(v=>JSON.stringify(v)).join(',')+')')}">${LATE_WAIVER_LABEL}</button>`:'');
-      const sel=quick?quickActions:`<select${dis} onchange="${action}('${e.id}','${x.kind}','${x.date}',${x.idx??-1},this.value)"><option value="">${x.needsManual?'— 選擇人工審批結果 —':'— 請選擇 —'}</option>${optsMarkup}</select>${x.needsManual&&!lock?`<br><span class="pill ${x.manualOK?'ok':'warn'}">${x.manualOK?'已人工審批':'待人工審批'}</span>`:''}`;
+      const sel=quick?quickActions:`<select${dis} data-eid="${esc(e.id)}" data-xkind="${esc(x.kind)}" data-xdate="${esc(x.date)}" data-xidx="${x.idx??-1}" onchange="${action}(this.dataset.eid,this.dataset.xkind,this.dataset.xdate,+this.dataset.xidx,this.value)"><option value="">${x.needsManual?'— 選擇人工審批結果 —':'— 請選擇 —'}</option>${optsMarkup}</select>${x.needsManual&&!lock?`<br><span class="pill ${x.manualOK?'ok':'warn'}">${x.manualOK?'已人工審批':'待人工審批'}</span>`:''}`;
       const what=x.kind==='part'?`遲到 ${x.late} 分、早退 ${x.early} 分（共 ${x.min} 分）`:'整天未打卡';
       const hrs=x.choice===LATE_WAIVER?'不扣薪、不抵特休（非請假）':x.kind==='part'&&x.choice&&x.choice!=='late'&&(!x.needsManual||lock||x.manualOK)?`${Math.round(x.hours*60)} 分鐘`:(x.kind==='part'?`<span style="color:var(--muted)">若請假計 ${x.min} 分鐘</span>`:'');
       return `<tr style="${pending?'background:#fff4e5':''}"><td>${esc(e.name)}${quick&&i===0?quickAnnualExceptionButton(e,r):''}</td><td style="white-space:nowrap">${esc(x.date.slice(5))}（${esc(wkOf(x.date))}）</td><td>${what}</td><td>${sel}${reserveHeld?'<br><small>保留 '+reserve+' 天供員工自行安排，本筆不能直接抵充。</small>':''}</td><td>${hrs}</td></tr>`;}).join('');}).join('');

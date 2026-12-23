@@ -26,10 +26,40 @@ vm.runInContext(src.slice(0, src.indexOf('function bootUI()')), ctx);
 const run = s => vm.runInContext(s, ctx);
 
 (async () => {
-  // 1. validateState rejects missing / blank employee id
-  assert.throws(() => run(`validateState({ version: 3, settings: {}, employees: [{ name: '合成員工' }], months: {} })`), /薪資資料格式不完整/);
-  assert.throws(() => run(`validateState({ version: 3, settings: {}, employees: [{ id: '   ', name: '合成員工' }], months: {} })`), /薪資資料格式不完整/);
-  run(`validateState({ version: 3, settings: {}, employees: [{ id: 'emp1', name: '合成員工' }], months: {} })`);
+  // 1. validateState & readBackupState preserve pre-PR compatibility for numeric/blank id and v2 legacy backups (no automatic id rewrite)
+  const compat = run(`(() => {
+    const v3 = {
+      version: 3, settings: {}, months: {},
+      employees: [
+        { id: 101, name: '合成數字ID員' },
+        { id: '', name: '合成空白ID員' },
+        { name: '合成缺ID員' }
+      ]
+    };
+    validateState(v3);
+    const v2Backup = {
+      version: 2,
+      settings: {},
+      employees: [
+        { id: 202, name: '合成舊版數字ID員', payType: 'monthly', base: 30000, hire: '2024-01-01' },
+        { id: '', name: '合成舊版空白ID員', payType: 'monthly', base: 30000, hire: '2024-01-01' }
+      ],
+      monthly: {
+        '202': { att: { sick: 1, personal: 0, restHours: 2, annualUsed: 0 }, otherBonus: 500, otherDeduct: 0, overrides: {} }
+      }
+    };
+    const parsed = readBackupState(v2Backup, '2026-11');
+    return {
+      v3Ids: v3.employees.map(e => e.id),
+      legacy: parsed.legacy,
+      v2Ids: parsed.next.employees.map(e => e.id),
+      v2Bonus: parsed.next.months['2026-11']['202'].otherBonus
+    };
+  })()`);
+  assert.deepEqual([...compat.v3Ids], [101, '', undefined], 'validateState must not reject or rewrite numeric/blank/missing employee ids');
+  assert.equal(compat.legacy, true, 'v2 backup must load as legacy');
+  assert.deepEqual([...compat.v2Ids], [202, ''], 'migrateV2/readBackupState must load numeric/blank ids without rewriting');
+  assert.equal(compat.v2Bonus, 500, 'v2 monthly data must survive migration');
 
   // 2. fbLoad enforces inMemoryPersistence in source
   assert.match(src, /async function fbLoad\(\)[\s\S]*?await au\.setPersistence\(auth,au\.inMemoryPersistence\);/);

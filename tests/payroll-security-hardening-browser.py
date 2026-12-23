@@ -166,8 +166,44 @@ def run_checks(browser, url):
         expect(page.locator('#slips')).to_contain_text(emp_name)
         expect(page.locator('#slips input.slip-in.ovon').first).to_have_value('2,500')
 
+        # (d) Numeric id, blank id, and injection-string id + v2 backup load cleanly with escaped rendering and zero XSS
+        v2_check = page.evaluate("""() => {
+            const v2 = {
+                version: 2,
+                settings: {},
+                employees: [
+                    { id: 101, name: '合成舊版數字員', role: '教師', payType: 'monthly', base: 31000, hire: '2024-01-01', sched: defaultSched() },
+                    { id: '', name: '合成舊版空白員', role: '教師', payType: 'monthly', base: 32000, hire: '2024-01-01', sched: defaultSched() },
+                    { id: `e'"><img src=x onerror="window.__xss='eid'">`, name: '合成特殊ID員', role: '教師', payType: 'monthly', base: 33000, hire: '2024-01-01', sched: defaultSched() }
+                ],
+                monthly: {
+                    '101': { att: { sick: 0, personal: 0, restHours: 0, annualUsed: 0 }, otherBonus: 100, otherDeduct: 0, overrides: {} }
+                }
+            };
+            const parsed = readBackupState(v2, curYM());
+            state = parsed.next;
+            normalizeState(state);
+            renderEmp();
+            renderAtt();
+            renderSlips();
+            return {
+                legacy: parsed.legacy,
+                ids: state.employees.map(e => e.id),
+                xss: window.__xss ?? null
+            };
+        }""")
+        assert v2_check['legacy'] is True
+        assert v2_check['ids'][0] == 101 and v2_check['ids'][1] == ''
+        assert v2_check['xss'] is None
+        page.wait_for_timeout(100)
+        assert page.evaluate('window.__xss ?? null') is None, 'delayed XSS triggered after v2 render'
+        assert page.locator('img[src="x"], #empList img, #attBody img, #adjBody img, #slips img').count() == 0, 'XSS id must render escaped without img elements'
+        expect(page.locator('#empList')).to_contain_text('合成舊版數字員')
+        expect(page.locator('#empList')).to_contain_text('合成舊版空白員')
+        expect(page.locator('#empList')).to_contain_text('合成特殊ID員')
+
         assert not errors, f'unexpected page errors: {errors}'
-        print('PASS payroll security hardening browser checks (tricky item escaping/override, lock/unlock full rerender, failed-save lock DOM wipe)')
+        print('PASS payroll security hardening browser checks (tricky item escaping/override, lock/unlock full rerender, failed-save lock DOM wipe, numeric/blank/v2 legacy load)')
 
 
 if __name__ == '__main__':
