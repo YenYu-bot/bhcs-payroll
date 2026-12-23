@@ -3266,7 +3266,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
         payableOT=displayedOT=x.ot;
         extraBudgetStatus={active:true,ot:x.ot,allowance:x.allowance};
         if(x.allowance||x.premium){
-          const sig=JSON.stringify([1,z.sig,z.pool,z.rate,z.divisor,x.ot,x.allowance,e.labor,e.laborGrade,e.health,e.healthGrade,e.pensionGrade,e.pensionSelf,r.pensionBasis,r.laborParts,r.overrides]);
+          const sig=JSON.stringify([1,z.sig,z.pool,z.rate,z.divisor,x.ot,x.allowance,e.labor,e.laborGrade,e.health,e.healthGrade,e.pensionWage,e.pensionSelf,r.pensionBasis,laborParts,r.overrides]);
           decide('extraBudgetPayroll','核對額外津貼的薪資相關項目','津貼已算入本次加班工資基礎。請核對勞健保投保、勞退提繳、扣繳及受工資基礎影響的其他項目；此工具不會自動調級距或回算。'+(x.premium?' 加班費加給不當然免稅，請依免稅標準核對。':''),x.allowance||x.premium,sig,true);
         }
       }
@@ -3330,9 +3330,9 @@ function renderEmp(){
       </dl></details>
       ${!membership.employed?'<div style="margin-top:10px;font-size:12px;color:var(--neg)">本月未在職</div>':membership.partial?`<div style="margin-top:10px;font-size:12px;color:var(--gold)">破月：本月在職 ${membership.inDays}/${membership.monthDays} 日</div>`:''}
       <div class="actions">
-        <button class="btn ghost sm" onclick="openEmp('${e.id}')">編輯</button>
-        <button class="btn ghost sm" onclick="recordStaffDeparture('${e.id}')">${e.leave?'查看／更正離職日':'登記離職'}</button>
-        ${protectedRecord?'<span class="hint">已有考勤或薪資，保留紀錄</span>':`<button class="btn danger sm" onclick="delEmp('${e.id}')">刪除未使用資料</button>`}
+        <button class="btn ghost sm" data-pact="openEmp" data-eid="${esc(e.id)}">編輯</button>
+        <button class="btn ghost sm" data-pact="recordStaffDeparture" data-eid="${esc(e.id)}">${e.leave?'查看／更正離職日':'登記離職'}</button>
+        ${protectedRecord?'<span class="hint">已有考勤或薪資，保留紀錄</span>':`<button class="btn danger sm" data-pact="delEmp" data-eid="${esc(e.id)}">刪除未使用資料</button>`}
       </div></div>`;}).join('');
 }
 function setProrateBase(v){state.settings.prorateBase=v;save();renderActive();}
@@ -4091,17 +4091,17 @@ function renderAtt(){absBtnText();
       if(hiddenCols.has(k))return '';
       const rows=forType(k);
       const showInput=!rows.length||+a[k]>0;
-      return `<td${showInput?' class="editable"':''}>${attendanceLeaveCell(e,k,rows)}${showInput?`<input class="num" type="number" step="0.5" min="0" aria-label="${esc(ldTypeLabel(k)+'手動補登時數')}" title="額外手動補登（未分日）" value="${a[k]||''}"${dis} oninput="setAtt('${e.id}','${k}',this.value)">`:''}</td>`;
+      return `<td${showInput?' class="editable"':''}>${attendanceLeaveCell(e,k,rows)}${showInput?`<input class="num" type="number" step="0.5" min="0" aria-label="${esc(ldTypeLabel(k)+'手動補登時數')}" title="額外手動補登（未分日）" value="${a[k]||''}"${dis} data-pinp="setAtt" data-eid="${esc(e.id)}" data-k="${esc(k)}">`:''}</td>`;
     };
     const otH=m.otEvents.reduce((s,x)=>s+(+x.hours||0),0);
     return `<tr>
       <td>${esc(e.name)}${isHourly(e)?' <span class="pill">計時</span>':''}${lock?' <span class="pill ok">已確認</span>':''}${!c.pr.employed?' <span class="pill">未在職</span>':''}</td>
-      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','day')">${c.attend.hasDays?`${c.attend.worked}/${c.attend.sched} 天 · ${D2(c.attend.workH)}h`:'建立'}${c.absence.missing||c.absence.pendingH?' <span class="pill warn">'+((c.absence.missing||0)+(m.days||[]).filter(x=>x.status==='pending').length)+'</span>':''} ▸</button></td>
-      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','ot')">${m.otEvents.length} 筆 · ${D2(otH)}h ▸</button></td>
+      <td class="num"><button class="btn ghost tiny" data-pact="openDet" data-eid="${esc(e.id)}" data-kind="day">${c.attend.hasDays?`${c.attend.worked}/${c.attend.sched} 天 · ${D2(c.attend.workH)}h`:'建立'}${c.absence.missing||c.absence.pendingH?' <span class="pill warn">'+((c.absence.missing||0)+(m.days||[]).filter(x=>x.status==='pending').length)+'</span>':''} ▸</button></td>
+      <td class="num"><button class="btn ghost tiny" data-pact="openDet" data-eid="${esc(e.id)}" data-kind="ot">${m.otEvents.length} 筆 · ${D2(otH)}h ▸</button></td>
       <td class="num">${N(c.ot.pay)}</td>
       ${inp('sick')}${inp('protectedSick')}${inp('menstrual')}${inp('personal')}${inp('carePersonal')}${inp('family')}${inp('paidLeave')}
       <td class="num">${attendanceLeaveCell(e,'annual',forType('annual'),true)}</td>
-      <td class="num"><button class="btn ghost tiny" onclick="openDet('${e.id}','late')">${(L.totalMin||0)+(L.waivedMin||0)} 分 · ${(L.count||0)+(L.waived?.length||0)} 次 ▸</button></td>
+      <td class="num"><button class="btn ghost tiny" data-pact="openDet" data-eid="${esc(e.id)}" data-kind="late">${(L.totalMin||0)+(L.waivedMin||0)} 分 · ${(L.count||0)+(L.waived?.length||0)} 次 ▸</button></td>
       <td class="num">${handle}</td></tr>`;}).join('');}
 function setAtt(id,k,v){const r=mrec(id);if(r.confirmed)return;const n=v===''?0:Math.max(0,+v);
   if(n>0&&LEAVE_ST.includes(k)&&leaveDeskHasRegistration(r)){toast('本月已有逐日請假登記，請勿再補登無日期的請假時數。');return renderAtt();}
@@ -4981,17 +4981,17 @@ function renderSlips(keepAdjustmentInputs=false){
     const {e,conflict,reason}=member,c=compute(e,ym);if(!conflict){tNet+=c.net;tGross+=c.gross;tDed+=c.totalDed;tEr+=c.pensionEr||0;}if(c.confirmed)nConf++;
     const dis=c.locked?' disabled':'',r=peekRec(e.id,ym),dates=payrollSlipDates(r,ym),who=payrollIdentity(e,c);
     const mark=l=>c.overridden.includes(l)?' <span style="color:var(--gold);font-size:11px">✎</span>':'';
-    const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)||(c.extraBudgetStatus?.active&&(EXTRA_BUDGET_OT_LABELS.includes(lb)||lb===EXTRA_BUDGET_ALLOWANCE))?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${e.id}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
-    const earn=visibleRows(c,c.earnings).map(x=>{const hd=hourDetail(c,x[0]),holidayDetails=x[0]==='假日/特休照給'?(c.rotatingPaidDates||[]):[];return `<div class="li"><span class="lb">${x[0]}${mark(x[0])}${hd?`<small class="hd">${esc(hd)}</small>`:''}${holidayDetails.length?`<small class="hd">${esc(holidayDetails.map(([date,h])=>date+' '+D2(h)+' 小時').join('；'))}</small>`:''}</span>${inp(x[0],x[1],false)}</div>`;}).join('');
-    const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${x[0]}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
+    const inp=(lb,val,neg)=>[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb)||(c.extraBudgetStatus?.active&&(EXTRA_BUDGET_OT_LABELS.includes(lb)||lb===EXTRA_BUDGET_ALLOWANCE))?'<span class="v">'+N(val)+'</span>':`<span class="v">${neg&&val?'<span class="mn">-</span>':''}<input class="slip-in${c.overridden.includes(lb)?' ovon':''}" type="text" inputmode="decimal" value="${N(val)}" data-eid="${esc(e.id)}" data-lb="${esc(lb)}"${dis} onchange="slipEdit(this)" title="點此可直接修改"></span>`;
+    const earn=visibleRows(c,c.earnings).map(x=>{const hd=hourDetail(c,x[0]),holidayDetails=x[0]==='假日/特休照給'?(c.rotatingPaidDates||[]):[];return `<div class="li"><span class="lb">${esc(x[0])}${mark(x[0])}${hd?`<small class="hd">${esc(hd)}</small>`:''}${holidayDetails.length?`<small class="hd">${esc(holidayDetails.map(([date,h])=>date+' '+D2(h)+' 小時').join('；'))}</small>`:''}</span>${inp(x[0],x[1],false)}</div>`;}).join('');
+    const ded=visibleRows(c,c.deducts).map(x=>`<div class="li${x[1]?'':' zero'}"><span class="lb">${esc(x[0])}${mark(x[0])}</span>${inp(x[0],x[1],true)}</div>`).join('');
     const notes=slipAttendanceNotes(c);if(c.perfectNote)notes.push('全勤：'+c.perfectNote);if(c.otNote)notes.push('加班費：'+c.otNote);c.payNotes.forEach(n=>notes.push('特休未休工資：'+n+'（本期日薪 '+N(c.dw)+'；遞延依原期基準）'));(c.negNotes||[]).forEach(n=>notes.push('特休透支：'+n));
     const cbadge=c.confirmed?'<span class="cbadge yes">✓ 已確認核算</span>':'<span class="cbadge no">草稿：尚未確認</span>';
     return `<div data-slip-person="${esc(e.id)}" class="slip${e.id!==choose.id?' slip-unselected':''}${c.confirmed?' done':''}${c.settlementBlocked||conflict?' settlement-blocked':''}" data-block-reason="${esc(conflict?reason:payrollBlockReason(c))}">
       <div class="payroll-draft-print">內部草稿・不可付款或作正式薪資單</div>
       <div class="slip-actions no-print">${cbadge}<span class="grow"></span>
         ${c.confirmed?`<label class="payroll-paid-field">實際發薪日<input type="date" aria-label="登記 ${esc(who.name)} 的實際發薪日" data-eid="${esc(e.id)}" data-ym="${ym}" value="${dates.actual}" max="${payrollTaipeiToday()}" onchange="editPayrollActualDate(this)"></label>`:''}
-        ${c.locked?'':`<button class="btn ghost tiny" onclick="openExtraBudget(${esc(JSON.stringify(e.id))})">額外預算拆分</button> <button class="btn ghost tiny" onclick="openOv('${e.id}')">最後確認 / 修改</button>`}
-        <button class="btn ${c.confirmed?'ghost':'primary'} tiny" onclick="toggleConfirm('${e.id}')"${!c.confirmed&&c.pendingReviews?' style="opacity:.5" title="尚有待審核項目"':''}>${c.confirmed?'取消確認':(c.pendingReviews?'確認（待審核 '+c.pendingReviews+'）':'確認')}</button></div>
+        ${c.locked?'':`<button class="btn ghost tiny" data-pact="openExtraBudget" data-eid="${esc(e.id)}">額外預算拆分</button> <button class="btn ghost tiny" data-pact="openOv" data-eid="${esc(e.id)}">最後確認 / 修改</button>`}
+        <button class="btn ${c.confirmed?'ghost':'primary'} tiny" data-pact="toggleConfirm" data-eid="${esc(e.id)}"${!c.confirmed&&c.pendingReviews?' style="opacity:.5" title="尚有待審核項目"':''}>${c.confirmed?'取消確認':(c.pendingReviews?'確認（待審核 '+c.pendingReviews+'）':'確認')}</button></div>
       ${conflict?'<div class="note" role="alert">'+esc(reason)+'</div>':''}
       ${extraBudgetSlipNote(e,c)}
       ${reviewBlock(e,c)}
@@ -5012,7 +5012,7 @@ function renderSlips(keepAdjustmentInputs=false){
         <div><div class="k">事假</div><div class="v">${s.personal}</div></div>
         <div><div class="k">病假</div><div class="v">${s.sick}</div></div>
         <div><div class="k">特休（本月）</div><div class="v">${s.annual}</div></div>
-        <div><div class="k">特休剩餘</div><div class="v"><input class="slip-in mini${c.overridden.includes('特休剩餘')?' ovon':''}" type="text" inputmode="decimal" value="${c.annualLeft}" data-eid="${e.id}" data-lb="特休剩餘"${dis} onchange="slipEdit(this)"> 天</div></div></div>`;})()}
+        <div><div class="k">特休剩餘</div><div class="v"><input class="slip-in mini${c.overridden.includes('特休剩餘')?' ovon':''}" type="text" inputmode="decimal" value="${c.annualLeft}" data-eid="${esc(e.id)}" data-lb="特休剩餘"${dis} onchange="slipEdit(this)"> 天</div></div></div>`;})()}
       <div class="slip-meta">
         ${otText(c)?`<span>加班 <b>${otText(c)}</b></span>`:''}
         ${leaveText(c)?`<span>${leaveText(c)}</span>`:''}
@@ -5040,8 +5040,8 @@ function renderOv(){const e=emp(ovEmpId),c=compute(e);
     <tr><td class="sec" colspan="3">其他</td></tr>${ovRow(e,'特休剩餘','天')}</table>`;
   $('ovSummary').innerHTML=`實發金額 <b style="color:var(--pos)">NT$ ${N(c.net)}</b>　·　`+(c.confirmed?'<b style="color:var(--pos)">已確認</b>':'尚未確認');
   $('ovConfirmBtn').textContent=c.confirmed?'取消確認':'確認此薪資單';}
-function ovRow(e,label,unit){if(label===ANNUAL_YEAR_CLAW_LABEL)return '<tr><td>'+label+'</td><td colspan="2">由特休年度透支審核列入，不可覆寫</td></tr>';if(label===REST_LEAVE_WAGE_LABEL)return '<tr><td>'+label+'</td><td colspan="2">由休息日請假人工核對逐日填列，不可覆寫</td></tr>';if(label===OT_PREPAID_LABEL)return '<tr><td>'+label+'</td><td colspan="2">由同月預發專用欄位核對，不可覆寫</td></tr>';const ov=mrec(e.id).overrides,cur=ov[label],auto=autoVal(e,label),on=(cur!=null&&cur!=='');
-  return `<tr><td style="width:42%">${label}</td><td class="r"><input type="number" class="${on?'ovon':''}" value="${on?cur:''}" placeholder="${label==='特休剩餘'?auto:N(auto)}" onchange="setOv('${label}',this.value)"></td>
+function ovRow(e,label,unit){if(label===ANNUAL_YEAR_CLAW_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由特休年度透支審核列入，不可覆寫</td></tr>';if(label===REST_LEAVE_WAGE_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由休息日請假人工核對逐日填列，不可覆寫</td></tr>';if(label===OT_PREPAID_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由同月預發專用欄位核對，不可覆寫</td></tr>';const ov=mrec(e.id).overrides,cur=ov[label],auto=autoVal(e,label),on=(cur!=null&&cur!=='');
+  return `<tr><td style="width:42%">${esc(label)}</td><td class="r"><input type="number" class="${on?'ovon':''}" value="${on?cur:''}" placeholder="${label==='特休剩餘'?auto:N(auto)}" data-ov-label="${esc(label)}"></td>
     <td class="auto">${on?'（自動 '+(label==='特休剩餘'?auto:N(auto))+(unit||'')+'）':(unit||'')}</td></tr>`;}
 function setOv(label,v){const m=mrec(ovEmpId);if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL,ANNUAL_YEAR_CLAW_LABEL].includes(label))return;if(v===''){delete m.overrides[label];addLog('恢復自動計算',label,curYM(),ovEmpId);}else{m.overrides[label]=+v;addLog('手動修改',label+' → '+v,curYM(),ovEmpId);}save();
   const c=compute(emp(ovEmpId));$('ovSummary').innerHTML=`實發金額 <b style="color:var(--pos)">NT$ ${N(c.net)}</b>　·　尚未確認`;}
@@ -5238,7 +5238,25 @@ function save(){if(!localDB.ready||sec.locked||persistence.loadBlocked)return Pr
     .catch(e=>{reportSaveError(e);return false;}).finally(()=>{persistence.pending--;if(activeView()==='workbench')renderWorkbenchClose();});return saveChain;}
 function secReady(){return !!(window.crypto&&crypto.subtle);}
 
-function maskData(on){if(on){clearHistoryDetails();archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();$('annualAttendanceReport')?.replaceChildren();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
+function clearSensitiveDom(){
+  for(const id of ['empModal','detModal','ovModal','absModal','calendarModal','secModal','cloudModal','askModal'])$(id)?.classList.remove('on');
+  for(const id of [
+    'wbNextTitle','wbNextDetail','wbConfirmState','wbOutputState','wbArchiveGate',
+    'wbPayDiffBody','wbMetrics','wbListCount','wbList',
+    'calHubPeople','empList','empSearchCount',
+    'attBody','attLeaveSyncStatus',
+    'ldEmployee','ldList','ldPreview','ldFeedback',
+    'adjBody','slips','statRow','slipEmployee','slipPickerStatus','leaveCloseStatus',
+    'leaveBody','leaveBanner','quickOut',
+    'histBody','logBody','annualAttendanceReport',
+    'ovWrap','ovSummary','ovTitle','detWrap','detAdd','detSummary','detTitle','absBody','calendarModal'
+  ])$(id)?.replaceChildren();
+  for(const id of ['empSearch','logFilter'])if($(id))$(id).value='';
+  for(const inp of ($('empModal')?.querySelectorAll?.('input,textarea')||[])){
+    if(inp.type==='checkbox'||inp.type==='radio')inp.checked=false; else inp.value='';
+  }
+}
+function maskData(on){if(on){clearHistoryDetails();archiveObservations.clear();clearArchiveCloudList();renderArchiveStatus();clearAttendanceJournalRoster();clearSensitiveDom();}document.body.classList.toggle('data-locked',on);document.querySelectorAll('header,nav,main,.overlay').forEach(el=>{el.inert=on;});}
 function showLock(message=''){closeExtraBudget();closeLeavePortal();const departure=$('staffDepartureDialog');if(departure?.open)departure.close();if(departure){delete departure.dataset.eid;$('staffDepartureDate').value='';$('staffDepartureHeading').textContent='登記離職';$('staffDepartureError').textContent='';}sec.locked=true;$('memoryRescue').style.display='none';maskData(true);$('lockOverlay').classList.add('on');$('lockPass').value='';$('lockMsg').textContent=message;
   $('lockIntro').textContent=persistence.loadBlocked?'本機資料損壞，已停止讀取與寫入；請先匯出原始檔供復原。':'資料已遮蔽，請輸入密碼解鎖';
   $('lockRawExport').style.display=persistence.loadBlocked?'':'none';$('lockUnlock').disabled=!!persistence.loadBlocked;setTimeout(()=>$('lockPass').focus(),50);}
@@ -5385,12 +5403,12 @@ function reviewBlock(e,c){const blocked=otAdvanceBlock(e,c)+schoolPayBlock(e,c)+
   const legacyLayout=c.reviews.some(it=>it.key==='legacySickCap');
   const rows=c.reviews.map(it=>{const oL=it.opts&&(it.opts.find(o=>o[0]===it.st)||[])[1];
     const badge=oL?`<span class="pill ok">${esc(oL)}</span>`:it.st==='ok'?'<span class="pill ok">已通過</span>':it.st==='no'?'<span class="pill warn">不採用</span>':'<span class="pill gold">待審核</span>';
-    const btn=lock?'':it.opts?it.opts.map(([k,t])=>`<button class="btn ${it.st===k?'primary':'ghost'} tiny" onclick="setReview('${e.id}','${it.key}','${k}')">${esc(t)}</button>`).join(''):(it.ack?`<button class="btn ghost tiny" onclick="setReview('${e.id}','${it.key}','ok')">確認無誤</button>`
-      :`<button class="btn ghost tiny" onclick="setReview('${e.id}','${it.key}','ok')">✓ 通過</button><button class="btn danger tiny" onclick="setReview('${e.id}','${it.key}','no')">✕ 不採用</button>`);
+    const btn=lock?'':it.opts?it.opts.map(([k,t])=>`<button class="btn ${it.st===k?'primary':'ghost'} tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="${esc(k)}">${esc(t)}</button>`).join(''):(it.ack?`<button class="btn ghost tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="ok">確認無誤</button>`
+      :`<button class="btn ghost tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="ok">✓ 通過</button><button class="btn danger tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="no">✕ 不採用</button>`);
     return `<tr role="row"><td role="cell">${badge}</td><td role="cell"><b>${esc(it.label)}</b><br><span style="color:var(--muted)">${esc(it.detail)}</span></td><td role="cell" class="num">${it.amt?N(it.amt):''}</td><td role="cell" class="rv-actions">${btn}</td></tr>`;}).join('');
   return blocked+`<div class="slip-review no-print"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>系統自動計算／更正項目</b>
     ${c.pendingReviews?`<span class="pill gold">${c.pendingReviews} 項待審核</span>`:'<span class="pill ok">已全部審核</span>'}<span style="flex:1"></span>
-    ${!lock&&c.pendingReviews?`<button class="btn ghost tiny" onclick="approveAll('${e.id}')">全部通過</button>`:''}</div>
+    ${!lock&&c.pendingReviews?`<button class="btn ghost tiny" data-pact="approveAll" data-eid="${esc(e.id)}">全部通過</button>`:''}</div>
     <table role="table" class="rv-tbl${legacyLayout?' rv-tbl--legacy-cap':''}"><tbody role="rowgroup">${rows}</tbody></table><div style="font-size:11.5px;color:var(--muted);margin-top:4px">「不採用」會改回未自動處理的金額；資料變動使金額改變時需重新審核。全部審核後才能確認薪資單。</div></div>`;}
 
 /* ===== 6. 薪資紀錄 ===== */
@@ -6497,7 +6515,7 @@ async function renderCloudLoad(){
 function cloudParts(source=state){const p={core:JSON.stringify({version:source.version,settings:source.settings,employees:source.employees,log:source.log||[]})};
   Object.keys(source.months).forEach(ym=>{p['m_'+ym]=JSON.stringify(source.months[ym]);});return p;}
 function isRecord(x){return x!==null&&typeof x==='object'&&!Array.isArray(x);}
-function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)||!Array.isArray(s.employees)||s.employees.some(e=>!isRecord(e))||!isRecord(s.months)||(s.log!==undefined&&!Array.isArray(s.log)))throw new Error('薪資資料格式不完整');
+function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)||!Array.isArray(s.employees)||s.employees.some(e=>!isRecord(e)||typeof e.id!=='string'||!e.id.trim())||!isRecord(s.months)||(s.log!==undefined&&!Array.isArray(s.log)))throw new Error('薪資資料格式不完整');
   if(s.log&&s.log.some(x=>!isRecord(x)||['t','ym','emp','action','detail'].some(k=>x[k]!==undefined&&typeof x[k]!=='string')))throw new Error('異動紀錄格式錯誤');if(s.settings.seasons!=null&&!isRecord(s.settings.seasons))throw new Error('寒暑假設定格式錯誤');
   const links=s.settings.leaveJournalLinks;
   if(links!==undefined&&(!isRecord(links)||Object.entries(links).some(([uid,b])=>!/^leave_[A-Za-z0-9_-]{16,80}$/.test(uid)||!isRecord(b)||Object.keys(b).some(k=>k!=='employeeId'&&k!=='empNo')||typeof b.employeeId!=='string'||!b.employeeId||b.employeeId.trim()!==b.employeeId||
@@ -6553,7 +6571,9 @@ function uncertainCloud(){cloud.uncertain=true;clearTimeout(cloud.timer);let ini
 
 async function fbLoad(){if(cloud.fs)return;
   const [a,au,fs]=await Promise.all([import(FB_BASE+'firebase-app.js'),import(FB_BASE+'firebase-auth.js'),import(FB_BASE+'firebase-firestore.js')]);
-  cloud.app=a.initializeApp(FB_CONFIG);cloud.au=au;cloud.auth=au.getAuth(cloud.app);cloud.fs=fs;cloud.db=fs.getFirestore(cloud.app);}
+  const app=a.initializeApp(FB_CONFIG),auth=au.getAuth(app);
+  await au.setPersistence(auth,au.inMemoryPersistence);
+  cloud.app=app;cloud.au=au;cloud.auth=auth;cloud.fs=fs;cloud.db=fs.getFirestore(app);}
 const dref=id=>cloud.fs.doc(cloud.db,COL,id);
 function setStatus(t,bad){cloud.status=t;renderArchiveStatus();const el=$('cloudBadge');if(el){el.textContent=t;el.className='cloud-badge'+(bad?' bad':'');}if($('cloudModal').classList.contains('on'))renderCloud();}
 function errText(e){const name=e&&typeof e.name==='string'?e.name:'',code=e&&typeof e.code==='string'?e.code:'',message=e&&typeof e.message==='string'?e.message:'';
@@ -6568,7 +6588,7 @@ function errText(e){const name=e&&typeof e.name==='string'?e.name:'',code=e&&typ
 function setCloudUser(user){const identity=u=>u?(u.uid||u.email):null;if(identity(user)!==identity(cloud.user)){archiveObservations.clear();clearArchiveCloudList();clearHistoryAnnualArchives();cloud.checkedMeta=undefined;advanceDataEpoch();cancelPasswordPrompt();clearTimeout(cloud.timer);}cloud.user=user;}
 
 async function cloudInit(){if(!localDB.ready||persistence.loadBlocked||!cloudFlag())return;loadCloudMeta();setStatus('雲端：連線中…');
-  try{await fbLoad();cloud.au.onAuthStateChanged(cloud.auth,u=>{setCloudUser(u);cloud.ready=true;if(!u){setStatus('雲端：未登入',true);return;}
+  try{await fbLoad();if(!cloud.unsubAuth)cloud.unsubAuth=cloud.au.onAuthStateChanged(cloud.auth,u=>{setCloudUser(u);cloud.ready=true;if(!u){setStatus('雲端：未登入',true);return;}
       setStatus('雲端：已登入 '+u.email);if(sec.key)cloudConnect();else if(!encStored())setStatus('雲端：已登入，請在「雲端同步」下載資料');});}
   catch(e){setStatus('雲端：載入失敗（'+errText(e)+'）',true);}}
 async function cloudSignIn(){if(!localDB.ready||sec.locked||persistence.loadBlocked||persistence.external){setStatus('請先完成安全儲存設定並解鎖，再啟用雲端',true);return false;}try{await ensureStorageCurrent();setStatus('雲端：登入中…');await fbLoad();loadCloudMeta();
@@ -6984,7 +7004,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
     const c=compute(e,ym),who=payrollIdentity(e,c),d=payrollSlipDates(peekRec(e.id,ym),ym),er=visibleRows(c,c.earnings),de=visibleRows(c,c.deducts),n=Math.max(er.length,de.length);let body='';
     for(let i=0;i<n;i++){const eL=er[i]?er[i][0]:'',eV=er[i]?N(er[i][1]):'',dL=de[i]?de[i][0]:'',dV=de[i]?(de[i][1]?'-'+N(de[i][1]):'0'):'';
       const hd=er[i]?hourDetail(c,er[i][0]):'';
-      body+=`<tr><td>${eL}${hd?`<br><span class="hd">${esc(hd)}</span>`:''}</td><td class="r">${eV}</td><td class="dl">${dL}</td><td class="r red">${dV}</td></tr>`;}
+      body+=`<tr><td>${esc(eL)}${hd?`<br><span class="hd">${esc(hd)}</span>`:''}</td><td class="r">${eV}</td><td class="dl">${esc(dL)}</td><td class="r red">${dV}</td></tr>`;}
     const meta=[otText(c)&&'加班 '+otText(c),leaveText(c),'時薪 '+N(c.hr)+(c.payType==='hourly'?'':' / 本月日薪 '+N(c.payDayWage??c.dw)),c.pensionEr&&'雇主提繳勞退 '+N(c.pensionEr)].filter(Boolean).join('　·　');
     const notes=[...slipAttendanceNotes(c),c.perfectNote&&'全勤：'+c.perfectNote,c.otNote&&'加班費：'+c.otNote,...c.payNotes.map(x=>'特休未休工資：'+x),...(c.negNotes||[]).map(x=>'特休透支：'+x)].filter(Boolean);
     return `<div class="slip"${idx<roster.length-1?' style="page-break-after:always"':''}>
@@ -6993,7 +7013,7 @@ function exportWord(){if(!payrollReadyForOutput())return;
       <table class="grid"><tr class="th"><td>應發項目</td><td class="r">金額</td><td class="dl">應扣項目</td><td class="r">金額</td></tr>${body}
         <tr class="sum"><td>應發合計</td><td class="r">${N(c.gross)}</td><td class="dl">應扣合計</td><td class="r red">-${N(c.totalDed)}</td></tr>
         <tr class="net"><td colspan="2" class="netlbl">核　定　發　薪　金　額</td><td colspan="2" class="r netval">NT$ ${N(c.net)}</td></tr>
-        <tr class="att"><td colspan="4">${attPlain(c).map(([k,v])=>`<b>${k}</b>：${esc(v)}`).join('　｜　')}</td></tr>
+        <tr class="att"><td colspan="4">${attPlain(c).map(([k,v])=>`<b>${esc(k)}</b>：${esc(v)}`).join('　｜　')}</td></tr>
         <tr><td colspan="4" class="meta">${esc(meta)}</td></tr>
         ${notes.map(x=>`<tr><td colspan="4" class="meta">${esc(x)}</td></tr>`).join('')}</table>${slipAttendanceTables(c)}</div>`;}).join('');
   const html='﻿<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">'
@@ -7048,6 +7068,31 @@ $('typhoonList').addEventListener('change',()=>{state.settings.typhoonDates=$('t
 $('tyPay').addEventListener('change',()=>{state.settings.typhoonPay=$('tyPay').value;addLog('修改颱風假工資',$('tyPay').value);save();renderActive();});
 $('tyExtra').addEventListener('change',()=>{state.settings.typhoonExtra=$('tyExtra').value;addLog('修改天災出勤加給',$('tyExtra').value);save();renderActive();});
 $('hhOff').addEventListener('change',()=>{state.settings.hourlyHolidayOff=$('hhOff').checked;addLog('修改計時人員國定假日',$('hhOff').checked?'2026 排班制逐日核對，不套每週樣板':'保留固定班表原計算方式');save();renderActive();});
+if(typeof document==='object'&&typeof document.addEventListener==='function'){
+  document.addEventListener('click',ev=>{
+    const el=ev.target.closest?.('[data-pact]');
+    if(!el||el.disabled)return;
+    switch(el.dataset.pact){
+      case 'openEmp': openEmp(el.dataset.eid); break;
+      case 'recordStaffDeparture': recordStaffDeparture(el.dataset.eid); break;
+      case 'delEmp': delEmp(el.dataset.eid); break;
+      case 'openDet': openDet(el.dataset.eid,el.dataset.kind,el.dataset.origin); break;
+      case 'openExtraBudget': openExtraBudget(el.dataset.eid); break;
+      case 'openOv': openOv(el.dataset.eid); break;
+      case 'toggleConfirm': toggleConfirm(el.dataset.eid); break;
+      case 'setReview': setReview(el.dataset.eid,el.dataset.key,el.dataset.dec); break;
+      case 'approveAll': approveAll(el.dataset.eid); break;
+    }
+  });
+  document.addEventListener('change',ev=>{
+    const el=ev.target.closest?.('[data-ov-label]');
+    if(el)setOv(el.dataset.ovLabel,el.value);
+  });
+  document.addEventListener('input',ev=>{
+    const el=ev.target.closest?.('[data-pinp="setAtt"]');
+    if(el)setAtt(el.dataset.eid,el.dataset.k,el.value);
+  });
+}
 </script>
 </body>
 </html>
