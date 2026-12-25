@@ -2364,6 +2364,8 @@ function refXFor(e,ym){const R=ymRange(ym),l=pd(e.leave);return (l!=null&&l<R.en
 /* ===== 遲到早退 ===== */
 const wageDeductionYuan=amount=>Math.floor(Math.max(0,amount)+1e-9);
 function processLate(e,r,ym,LS){e=datedSalary(e,ym);const L=lateRaw(e,r);let pol=e.lateePolicy||'annualOffset';
+  // 只併入 15 分鐘門檻，不列入扣薪分鐘：事假與休息日未出勤各有自己的計算。
+  if(e.lateThresholdMin>0&&L.totalMin>0)L.over=L.totalMin+e.lateThresholdMin>L.grace;
   // 計時人員依打卡實際工時計薪，不以特休抵遲到早退。
   if(isHourly(e)&&pol==='annualOffset')pol=e.lateFallback==='deduct'?'deduct':e.lateFallback==='void'?'voidPerfect':'both';
   Object.assign(L,{deduct:0,voids:false,offsetDays:0,offsetFallback:false});
@@ -2436,6 +2438,10 @@ function menstrualAllocation(e,ym,current){
 }
 
 /* ===== 百宏全時學科班：按員工、按薪資月明確啟用；不自動改既有薪資。 ===== */
+// 工作規則第 21 條：學科班當月遲到、早退與事假合計逾 15 分鐘，取消全勤，平日遲到早退也按實際分鐘不計工資。
+// 工作規則自 2026 年 12 月起適用；之前的薪資月份即使解鎖重算也維持原規則。課輔／行政方案未納入。
+const SCHOOL_LATE_WAGE_FROM='2026-12';
+function schoolLateByMinute(school,ym){return !!school?.special&&ym>=SCHOOL_LATE_WAGE_FROM;}
 function validSchoolMode(cfg,ym){return !!cfg&&cfg.ym===ym&&['academic','standard'].includes(cfg.mode);}
 const SCHOOL_LABELS=['寒暑期教學津貼','休息日定額加班費','休息日加班補差額','續班獎金','休息日加班費（寒假優先）'];
 function schoolDate(date,ym){
@@ -2811,6 +2817,7 @@ function schoolPayBlock(e,c){
   ${separate}<p>特休未休工資另列；依本人期末或離職結算，不因本月發續班獎金而提前折現。</p>`;
   return `<details class="note no-print"${cfg?' open':''}><summary><b>百宏薪資規則｜全勤、休息日加班、續班與寒暑期${cfg?'（本月已設定）':'（未套用）'}</b></summary>
   <p>僅影響此員工、此薪資月。寒暑假起訖是本月範圍（兩端皆含），整月學期留白；整月寒暑假填當月第一天至最後一天。1、2 月有寒假時，先付列入月額的休息日加班，餘額列津貼，不按寒假日數比例拆分。</p>
+  <p>學科班自 2026 年 12 月薪資起，當月遲到、早退與事假合計逾 15 分鐘時，除全勤扣減外，平日遲到早退也按實際分鐘扣薪，並逐月列入審核；已核准抵充特休或主管核定不扣薪的分鐘不扣。課輔／行政方案只扣減全勤。</p>
   <details>
     <summary><b>休息日加班已核准特休｜同月結算規則與試算</b></summary>
     <p>僅限已約定、未取消的休息日加班，且員工申請的特休已核准、適用及時數也已核實。核准特休的時段按休息日加班費級距給付，不以平日底薪折算；只把實際出勤的分鐘列為加班工時。當月按已核實的出勤與假別結算，和同月預發加班費對帳，不跨月扣抵，不與定額／補差額重複列付。</p>
@@ -2956,7 +2963,8 @@ function computeLive(e,ym,r,budgetEvidence=null){
     const normal=wageBase({...e,perfect:paidPerfect,summer:school.cfg.bonusBasis==='include'?school.bonus:0,wageSummer:true,wagePerfect:true});
     Object.assign(school,schoolPrioritySplit(school.pool,normal,schoolGroups.coverFactor));
   }
-  const payEmployee=hrly?e:{...e,perfect:paidPerfect,...(school?{summer:(school.special?school.allowance:(e.wageSummer===false?0:+e.summer||0))+(school.cfg.bonusBasis==='include'?school.bonus:0),wageSummer:true,wagePerfect:true,lateGrace:15,lateUnit:0,lateePolicy:'voidPerfect'}:{})};
+  const lateByMinute=schoolLateByMinute(school,ym),lateThresholdMin=lateByMinute?Math.round(ML.personal*60)+restPersonal:0;
+  const payEmployee=hrly?e:{...e,perfect:paidPerfect,...(school?{summer:(school.special?school.allowance:(e.wageSummer===false?0:+e.summer||0))+(school.cfg.bonusBasis==='include'?school.bonus:0),wageSummer:true,wagePerfect:true,lateGrace:15,lateUnit:0,lateePolicy:lateByMinute?'both':'voidPerfect',lateThresholdMin}:{})};
   hr=hourly(payEmployee);dw=daily(payEmployee);ot=otSummary(payEmployee,r,A);L=processLate(payEmployee,lateRec,ym,LS);
   if(hrly){
     hourPay=Math.round((A.regH+(+r.att.extraHours||0))*hr);
@@ -3095,7 +3103,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(!school&&!hrly&&!annualReserveDays(e,ym)&&(e.lateePolicy||'annualOffset')==='annualOffset'&&L.over&&!L.paidByPunch)decide('lateOffset','遲到早退以特休抵扣（須員工申請或同意）',
     `應抵 ${L.needMin} 分鐘（按實際分鐘，${L.count} 次），可抵 ${Math.round(L.offsetDays*HPD*60)} 分鐘`+(L.remMin>0.5?`，不足 ${D2(L.remMin/60)} 小時改${e.lateFallback==='void'?'取消全勤':'扣薪'}`:'')+'。§38：特休由勞工排定，請確認員工已申請；不採用則全部改'+(e.lateFallback==='void'?'取消全勤':'扣薪'),
     0,JSON.stringify(['lateExact1',L.detail]));
-  let lateDeduct=L.deduct;if(lateDeduct&&decide('late','遲到早退扣薪',`${L.remMin!=null?'未抵扣 '+D2(L.remMin)+' 分':'累計 '+L.totalMin+' 分'} × 時薪 ${N(hr)}`,lateDeduct)==='no')lateDeduct=0;
+  let lateDeduct=L.deduct;if(lateDeduct&&decide('late','遲到早退扣薪',`${L.remMin!=null?'未抵扣 '+D2(L.remMin)+' 分':'累計 '+L.totalMin+' 分'}${L.totalMin<=L.grace?'（連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分）':''} × 時薪 ${N(hr)}`,lateDeduct)==='no')lateDeduct=0;
   // 颱風假（天然災害停止上班）：不得視為曠工、扣全勤；工資依設定（勞動部：宜不扣發）
   let typhoonDeduct=0,typhoonPaid=0,typhoonExtra=0;
   if(A.typhoon){const amt=hrly?Math.round(A.typhoonH*hr):wageDeductionYuan(dw*A.typhoonH/HPD);
@@ -4140,7 +4148,7 @@ function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail
     if(arr.some(x=>!x.date))s+='<br><span style="color:var(--gold)">有未分日的紀錄（舊版資料轉入），請補上日期並確認每日時數。</span>';}
   else if(det.kind==='annual'){s=`本月特休 <b>${D2(arr.reduce((t,x)=>t+(+x.hours||0),0))}</b> 小時　·　月底剩餘 <b>${c.annualLeft}</b> 日`+(c.leaveCur?`（${esc(c.leaveCur.label)}期間 ${c.leaveCur.days} 日${c.leaveCur.carryIn?'＋遞延 '+D2(c.leaveCur.carryIn)+' 日':''}）`:'');
     if(c.annualLeft<0)s+='<br><b style="color:var(--neg)">特休已透支</b>';}
-  else{const L=c.late,pol=e.lateePolicy||'annualOffset';s=`本月累計 <b>${L.totalMin}</b> 分（寬限 ${L.grace} 分）`;
+  else{const L=c.late,pol=validSchoolMode(mrec(e.id).schoolPay,curYM())?(L.deduct>0?'both':'voidPerfect'):e.lateePolicy||'annualOffset';s=`本月累計 <b>${L.totalMin}</b> 分（寬限 ${L.grace} 分）`;
     if(L.paidByPunch)s+='　→　計時人員依打卡實際工時計薪，未計薪時間不另扣';
     else if(L.over){const act=pol==='both'?`<b style="color:var(--neg)">取消當月全勤＋扣薪 -${N(L.deduct)}</b>`:pol==='voidPerfect'?'<b style="color:var(--neg)">取消當月全勤</b>':pol==='annualOffset'?`特休抵扣 <b>${D2(L.offsetDays*HPD)}</b> 小時（應抵 ${D2(L.needMin/60)} 小時）`+(L.offsetFallback?`，<b style="color:var(--neg)">特休不足，${[L.voids&&'取消全勤',L.deduct&&'扣薪 -'+N(L.deduct)].filter(Boolean).join('＋')}</b>`:''):`按分鐘扣薪 <b>-${N(L.deduct)}</b>`;s+='　→　超過寬限，'+act;}
     else s+=L.waivedMin?'　→　沒有超過扣薪適用的寬限':'　→　未超過，不扣全勤、不扣薪';}
@@ -4633,7 +4641,7 @@ function lateSlipNotes(c){
   const notes=lateSlipGroup('平日遲到／早退',ordinary.filter(x=>!restDates.has(x.date)),(Number(L.totalMin)||0)-restDuplicate);
   if(notes.length){
     if(L.paidByPunch)notes.push('依打卡實際工時計薪，未計薪時間不另扣。');
-    else if(L.over)notes.push('逾寬限'+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
+    else if(L.over)notes.push((L.totalMin<=L.grace?'連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分鐘':'逾寬限')+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
     else if(Number.isFinite(L.grace))notes.push(`未逾 ${L.grace} 分鐘寬限。`);
   }
   return notes.concat(lateSlipGroup('主管核定不扣薪（不抵特休，非請假）',L.waived||[]),lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
