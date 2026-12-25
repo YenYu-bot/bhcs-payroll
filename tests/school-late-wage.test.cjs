@@ -1,5 +1,5 @@
 'use strict';
-// 工作規則第 21 條：學科班逾 15 分鐘，取消全勤，平日遲到早退也按分鐘扣薪。全部使用合成資料。
+// 工作規則第 21 條：逾 15 分鐘取消全勤，平日遲到早退也按分鐘扣薪；兩項都由主管核薪時逐項決定。全部使用合成資料。
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8').split('<script>')[1].split('</script>')[0];
 const end=src.indexOf('function bootUI()');
@@ -43,11 +43,21 @@ const cases=[
  ['審核不採用：不扣薪；通過：照扣；分鐘改變須重審','const x=setup([60,60,53]);const s=c=>c.reviews.find(q=>q.key==="late").st;const p=s(x.calc()),n=review(x,"no"),y=review(x,"ok");x.r.lateEvents[0].late=50;return [p,money(n),s(n),money(y),s(y),s(x.calc())]',['pending',[0,0,35000],'no',[0,420,34580],'ok','pending']],
  ['2026-11 以前沿用舊規則，不因解鎖重算而扣薪','return money(setup([60,60,53],{ym:"2026-09"}).calc()).concat(money(setup([60,60,53],{ym:"2026-11"}).calc()))',[0,0,35000,0,0,35000]],
  ['已確認薪資維持快照','const x=setup([60,60,53]);x.r.confirmed=true;x.r.snapshot={net:12345};return [compute(x.e,x.ym).net,compute(x.e,x.ym).locked]',[12345,true]],
- ['課輔／行政方案維持只扣全勤','return money(setup([60,60,53],{mode:"standard"}).calc())',[0,0,35000]],
+ ['課輔／行政方案同樣兩樣都算，2026-11 以前不變','const m=(l,ym)=>money(setup(l,{mode:"standard",ym}).calc());return [m([10,5]),m([10,6]),m([60,60,53]),m([60,60,53],"2026-11")]',[[1000,0,36000],[0,38,34962],[0,420,34580],[0,0,35000]]],
+ ['課輔／行政：計入工資的暑期津貼照原設定納入時薪','const c=setup([60,60,53],{mode:"standard",emp:{summer:2000}}).calc();return [at(c,"遲到/早退扣薪"),c.hr]',[444,37000/240]],
+ ['課輔／行政：抵充特休、改列事假都不重複扣','const x=setup([60,60,20],{mode:"standard"});x.r.absChoice[day(x.ym,0)]={type:"annual",hours:1,min:60};x.r.absChoice[day(x.ym,1)]={type:"personal",hours:1,min:60};const c=x.calc();return [...money(c),at(c,"事假扣薪"),c.late.totalMin,c.leave.annualH]',[0,48,34952,145,20,1]],
+ ['課輔／行政：休息日手動登記的遲到只算門檻，不扣平日工資','const x=setup([10],{mode:"standard"});x.r.lateEvents.push({date:"2026-12-05",late:30,early:0});const c=x.calc();return [at(c,"全勤獎金"),at(c,"遲到/早退扣薪"),c.late.totalMin,c.warns.some(w=>w.includes("非工作日登記"))]',[0,24,10,true]],
  ['未套用百宏規則的員工不變：特休抵扣原規則','const x=setup([60,60,53]);delete x.r.schoolPay;const c=x.calc();return [...money(c),Math.round(c.late.offsetDays*480)]',[1000,0,36000,173]],
  ['休息日的手動遲到不在平日扣薪','const x=setup([10]);x.e.sched.d6={type:"rest",start:"09:00",end:"12:00"};x.r.lateEvents.push({date:"2026-12-05",late:60,early:0});x.r.days.push({date:"2026-12-05",wk:"六",kind:"rest",status:"work",in:"10:00",out:"12:00",punches:2,wh:120,hours:2});const c=x.calc();return [at(c,"遲到/早退扣薪"),c.late.totalMin,c.restShort.map(q=>[q.date,q.late,q.status])]',[0,10,[['2026-12-05',60,'pending']]]],
  ['核實的休息日未出勤只併入門檻，扣薪仍只有平日 10 分鐘','const x=setup([10]);x.e.sched.d6={type:"rest",start:"09:00",end:"12:00"};x.r.days.push({date:"2026-12-05",wk:"六",kind:"rest",status:"work",in:"10:00",out:"12:00",punches:2,wh:120,hours:2});const q=x.calc().reviews.find(q=>q.key==="restShort:2026-12-05");x.r.reviews[q.key]={d:"personal",v:q.sig};const c=x.calc();return [at(c,"全勤獎金"),at(c,"遲到/早退扣薪"),c.late.totalMin]',[0,24,10]],
 ];
+for(const mode of ['academic','standard'])cases.push(
+ [mode+'：超過 3 分鐘，兩項各自待審，未審不能確認','const x=setup([10,8],{mode:"'+mode+'"});const c=x.calc(),q=k=>c.reviews.find(z=>z.key===k);return [q("perfect").st,q("perfect").amt,q("late").st,q("late").amt,/合計超過 15 分鐘門檻 3 分/.test(q("perfect").detail),setConfirm(x.e.id,true)]',['pending',1000,'pending',43,true,false]],
+ [mode+'：只恢復全勤，時薪改以含全勤計算；只免扣薪，全勤仍取消','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"perfect","no");const a=money(x.calc());delete x.r.reviews.perfect;setReview(x.e.id,"late","no");return [a,money(x.calc())]',[[1000,45,35955],[0,0,35000]]],
+ [mode+'：先免扣薪再恢復全勤，免扣薪不必重按；薪資單不再寫扣款','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"late","no");setReview(x.e.id,"perfect","no");const c=x.calc(),st=k=>c.reviews.find(z=>z.key===k).st;return [money(c),st("perfect"),st("late"),/全勤取消|扣薪/.test(lateSlipNotes(c).join()),c.perfectNote.includes("照發")]',[[1000,0,36000],'no','no',false,true]],
+ [mode+'：通過扣薪後才恢復全勤，金額變動要重審','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"late","ok");setReview(x.e.id,"perfect","no");return x.calc().reviews.find(z=>z.key==="late").st','pending'],
+ [mode+'：決定後遲到分鐘有變，兩項都重審','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"late","no");setReview(x.e.id,"perfect","no");x.r.lateEvents[0].late=11;const c=x.calc();return ["perfect","late"].map(k=>c.reviews.find(z=>z.key===k).st)',['pending','pending']],
+ [mode+'：恢復全勤不影響病假比例扣減；舊月份不新增審核','const x=setup([10,8],{mode:"'+mode+'"});x.r.att.sick=8;setReview(x.e.id,"perfect","no");const old=setup([10,8],{mode:"'+mode+'",ym:"2026-11"}).calc();return [at(x.calc(),"全勤獎金"),old.reviews.some(z=>["perfect","late"].includes(z.key))]',[967,false]]);
 for(const [name,body,expected] of cases){assert.deepEqual(read(body),expected,name);console.log('PASS',name);}
 
 // 主管核定不扣薪走正式入口（須有自排特休保留設定）；被核定的分鐘不扣，全勤仍依實際出勤。
@@ -59,7 +69,9 @@ console.log('PASS 主管核定不扣薪的分鐘不扣');
 
 // 明細頁顯示與實際計算一致
 run(`w=setup([60,60,53]);det.id=w.e.id;det.kind='late';renderDet();`);
-assert.match(get('detSummary').innerHTML,/取消當月全勤＋扣薪 -420/);
-run(`w=setup([60,60,53],{mode:'standard'});det.id=w.e.id;renderDet();`);
-assert.match(get('detSummary').innerHTML,/取消當月全勤<\/b>/);
-console.log(cases.length+3+' passed');
+assert.match(get('detSummary').innerHTML,/取消當月全勤<\/b>＋<b[^>]*>扣薪 -420/);
+run(`setReview(w.e.id,'late','no');renderDet();`);
+assert.match(get('detSummary').innerHTML,/超過寬限，<b[^>]*>取消當月全勤<\/b>$/);
+run(`setReview(w.e.id,'perfect','no');renderDet();`);
+assert.match(get('detSummary').innerHTML,/主管核定不扣/);
+console.log(cases.length+4+' passed');
