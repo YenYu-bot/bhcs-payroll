@@ -3153,7 +3153,8 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(A.pending)warns.push(`未打卡 ${A.pending} 天待確認（${D2(A.pendingH)} 小時）`);
   if(minimum&&hrly&&hr>0&&hr<minimum.hour)warns.push(`時薪 ${hr} 低於 ${salaryYear} 最低工資 ${minimum.hour} 元`);
   const monthRegularWage=wageBase(school?payEmployee:e);
-  if(minimum&&!hrly&&pr.employed&&!pr.partial&&(+e.base||0)>0&&monthRegularWage<minimum.month)warns.push(`月工資 ${N(monthRegularWage)} 低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元`);
+  const lowWageWarn=minimum?`月工資 ${N(monthRegularWage)} 低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元`:'';
+  if(minimum&&!hrly&&pr.employed&&!pr.partial&&(+e.base||0)>0&&monthRegularWage<minimum.month)warns.push(lowWageWarn);
   // MOL Q5／勞基法 §39：整月僅病假減薪（可同月有薪特休），正常工資不得低於最低工資扣去未給付的病假工資。
   // 混合缺勤／破月的底線需另核，不以加班費或其他獎金抵充正常工資。
   let sickFloorTopUp=0,sickFloorRequired=0;const leavePayrollBlocks=menstrual.issues.slice();warns.push(...menstrual.issues);
@@ -3204,7 +3205,8 @@ function computeLive(e,ym,r,budgetEvidence=null){
     const floor=Math.ceil(Math.max(0,minimum.month*(1-(0.5*sickHalf+sickFull)/30))-1e-9);
     sickFloorRequired=floor;
   }
-  if(!hrly&&sickD>0&&(!onlySick||pr.partial||!minimum)&&(!minimum||(school?monthRegularWage-Math.max(0,paidPerfect):wageBase(e)-perfectFull)<minimum.month)){
+  const sickMixedFloor=!hrly&&sickD>0&&(!onlySick||pr.partial||!minimum)&&(!minimum||(school?monthRegularWage-Math.max(0,paidPerfect):wageBase(e)-perfectFull)<minimum.month);
+  if(sickMixedFloor){
     const msg='病假涉及破月／混合缺勤／其他年度，且扣全勤後可能低於最低工資；目前未自動推定底線，請先另行核算並完成計算規則，禁止確認。';leavePayrollBlocks.push(msg);warns.push(msg);
   }
   const P=a=>a.map(x=>[x.l,x.v]);
@@ -3252,7 +3254,24 @@ function computeLive(e,ym,r,budgetEvidence=null){
       const labels=['底薪',...(school?.special?[SCHOOL_LABELS[0]]:e.wageSummer!==false?['暑期津貼']:[]),...fixAdd.filter((x,i)=>fx.filter(f=>f.type==='add')[i].wage!==false).map(x=>x.l)];
       const attendance=sickD||menD||perD||famD||carePersonalD||A.absentH||A.typhoonH||L.totalMin;
       const ordinary=labels.reduce((n,l)=>n+approvedAmount(l),0)+(e.wagePerfect!==false?(attendance&&(ov['全勤獎金']==null||ov['全勤獎金']==='')?Math.max(0,perfectFull):approvedAmount('全勤獎金')):0);
-      if(!(ordinary>=minimum.month))floorBlock(`已核對全時且整月在職：正常工資 ${N(ordinary)} 低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元，不能確認；加班及非正常工資不抵充。`);
+      // 未工作的分鐘可按比例不給薪，但扣掉的全勤屬已工作時間的工資：整月正常工資扣全勤後仍須達最低工資。
+      // 病假混合缺勤已由上方規則整筆擋下時不重複判斷。
+      const cutReview=lateByMinute&&!sickMixedFloor&&(ov['全勤獎金']==null||ov['全勤獎金']==='')?reviews.find(x=>x.key==='perfect'):null;
+      let cutBlock='';
+      if(cutReview){
+        const others=labels.reduce((n,l)=>n+approvedAmount(l),0),splitAllowance=school.winterPriority&&(ov[SCHOOL_LABELS[0]]==null||ov[SCHOOL_LABELS[0]]==='');
+        const wageAfterCut=cut=>{
+          // 寒假月份的津貼餘額會隨實發全勤改變，須用同一公式重算。
+          const allowance=splitAllowance?schoolPrioritySplit(school.pool,wageBase({...payEmployee,perfect:paidPerfect+schoolCut-cut,summer:school.cfg.bonusBasis==='include'?school.bonus:0}),schoolGroups.coverFactor).allowance-approvedAmount(SCHOOL_LABELS[0]):0;
+          return others+allowance+(e.wagePerfect!==false?Math.max(0,perfectFull-cut):0);};
+        let maxCut=0,hi=cutReview.amt;const enough=wageAfterCut(0)>=minimum.month;
+        if(enough)while(maxCut<hi){const mid=Math.ceil((maxCut+hi)/2);if(wageAfterCut(mid)>=minimum.month)maxCut=mid;else hi=mid-1;}
+        if(maxCut<cutReview.amt)cutReview.detail+=`。依最低工資，全勤最多可扣 ${N(maxCut)} 元`+(enough?'':'，底薪本身也需要核對');
+        if(!enough)cutBlock=`全勤全部照發，正常工資仍只有 ${N(wageAfterCut(0))} 元，低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元，不能確認。全勤最多可扣 0 元，底薪本身也需要核對。`;
+        else if(schoolCut>maxCut)cutBlock=`全勤扣 ${N(schoolCut)} 元後，正常工資 ${N(wageAfterCut(schoolCut))} 元，低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元，不能確認。全勤最多可扣 ${N(maxCut)} 元，請在「${cutReview.label}」`+(maxCut?`的「改扣」填 0 到 ${N(maxCut)}，再按「套用」。`:'按「不採用」。');
+      }
+      if(cutBlock){const i=warns.indexOf(lowWageWarn);if(i>=0)warns.splice(i,1);floorBlock(cutBlock);}
+      else if(!(ordinary>=minimum.month))floorBlock(`已核對全時且整月在職：正常工資 ${N(ordinary)} 低於 ${salaryYear} 最低工資 ${N(minimum.month)} 元，不能確認；加班及非正常工資不抵充。`);
     }else if(!hrly&&monthRegularWage<minimum.month)warns.push('尚未按全時整月標準核算最低工資：請先確認全時／部分工時、到離職期間及正常工資。');
   }
   if(sickFloorRequired){

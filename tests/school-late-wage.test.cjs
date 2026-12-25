@@ -71,8 +71,30 @@ for(const mode of ['academic','standard']){const S=l=>`const x=setup(${l},{mode:
  [mode+'：填過金額後分鐘或底薪改變須重審',S('[60,60,7]')+'setReviewAmount(id,"late","200");setReviewAmount(id,"perfect","400");x.e.base=36000;const a=row(x,"late").st;x.e.base=35000;const b=row(x,"late").st;x.r.lateEvents[2].late=8;return [a,b,row(x,"late").st,row(x,"perfect").st]',['pending','amt','pending','pending']],
  [mode+'：薪資單欄位改金額＝同一筆核定，不留下會擋確認的覆寫',S('[60,60,7]')+'x.r.overrides["遲到/早退扣薪"]=50;slipEdit({dataset:{eid:id,lb:"遲到/早退扣薪"},value:"200"});ovEmpId=id;setOv("全勤獎金","600");const q=[row(x,"late").set,row(x,"perfect").set,x.r.overrides,paid(x)];slipEdit({dataset:{eid:id,lb:"遲到/早退扣薪"},value:""});return [...q,row(x,"late").st]',[200,400,{},[600,200,35400],'pending']],
  [mode+'：舊月份不能改填金額',`const x=setup([60,60,7],{mode:"${mode}",ym:"2026-11"});return [adjustableReview(x.e.id,"late")??null,money(x.calc())]`,[null,[0,0,35000]]]);}
-for(const [name,body,expected] of cases){assert.deepEqual(read(body),expected,name);console.log('PASS',name);}
+// 扣全勤後的最低工資底線
+run(`const floors=c=>c.leavePayrollBlocks.filter(s=>/最低工資|病假涉及/.test(s));
+const ymIs=ym=>{document.getElementById('pYear').value=ym.slice(0,4);document.getElementById('pMonth').value=String(+ym.slice(5));};
+const low=(mode,base,o={})=>(ymIs(o.ym||'2026-12'),setup([60,60,7],{mode,...o,emp:{base,fullTimeMonthly:true,...o.emp}}));`);
+for(const mode of ['academic','standard']){const S=(base,o='{}')=>`const x=low("${mode}",${base},${o}),id=x.e.id;`;cases.push(
+ [mode+'：底薪 29,400 全勤全扣低於最低工資：擋下並提示最多扣 900，不重複警告',S(29400)+'setReview(id,"perfect","ok");const c=x.calc(),f=floors(c);return [f.length,f[0],c.settlementBlocked,c.warns.filter(w=>/最低工資/.test(w)).length,/最多可扣 900 元/.test(row(x,"perfect").detail)]',[1,'全勤扣 1,000 元後，正常工資 29,400 元，低於 2026 最低工資 29,500 元，不能確認。全勤最多可扣 900 元，請在「取消全勤獎金」的「改扣」填 0 到 900，再按「套用」。',true,1,true]],
+ [mode+'：待審核、不能確認時同樣擋；扣 900 剛好達標解除，901 仍擋；不採用也解除',S(29400)+'const n=()=>floors(x.calc()).length,a=n();setReviewAmount(id,"perfect","900");const b=n(),s=row(x,"perfect").st;setReviewAmount(id,"perfect","901");const d=n();setReview(id,"perfect","no");return [a,b,s,d,n()]',[1,0,'amt',1,0]],
+ [mode+'：遲到分鐘扣薪本身不觸發，扣薪後低於最低工資也可以',S(29500)+'setReview(id,"perfect","ok");setReview(id,"late","ok");const c=x.calc();return [floors(c),money(c),/最多可扣/.test(row(x,"perfect").detail)]',[[],[0,260,29240],false]],
+ [mode+'：底薪加全勤剛好等於最低工資：最多扣 0，請按不採用',S(28500)+'const f=floors(x.calc());setReview(id,"perfect","no");return [f.length,/最多可扣 0 元，請在「取消全勤獎金」按「不採用」。$/.test(f[0]),floors(x.calc())]',[1,true,[]]],
+ [mode+'：底薪加全勤仍不足：最多 0 並提示核對底薪，不採用也不解除',S(28499)+'const f=floors(x.calc());setReview(id,"perfect","no");const g=floors(x.calc());return [f.length,/仍只有 29,499 元.*最多可扣 0 元，底薪本身也需要核對/.test(f[0]),f[0]===g[0]&&g.length===1]',[1,true,true]],
+ [mode+'：2027 年 1 月用 30,900',S(30500,'{ym:"2027-01"}')+'setReview(id,"perfect","ok");const f=floors(x.calc());setReviewAmount(id,"perfect","600");return [f.length,/2027 最低工資 30,900 元.*最多可扣 600 元/.test(f[0]),floors(x.calc())]',[1,true,[]]],
+ [mode+'：合併事假仍以整月未扣事假的工資比較',S(29400)+'x.r.att.personal=8;const f=floors(x.calc());setReviewAmount(id,"perfect","900");return [f.length,/最多可扣 900 元/.test(f[0]),floors(x.calc())]',[1,true,[]]],
+ [mode+'：合併病假且底薪不足：沿用原病假規則擋一次，不再重複',S(29400)+'x.r.att.sick=8;const f=floors(x.calc());return [f.length,/^病假涉及/.test(f[0]),/最多可扣/.test(row(x,"perfect").detail)]',[1,true,false]],
+ [mode+'：合併病假但底薪已達標：不擋',S(29500)+'x.r.att.sick=8;return floors(x.calc())',[]],
+ [mode+'：只有病假的補足規則不變',`const x=setup([],{mode:"${mode}",emp:{base:29400,fullTimeMonthly:true}});x.r.att.sick=8;const c=x.calc();return [floors(c).filter(s=>!/補足/.test(s)),c.reviews.some(z=>z.key==="perfect")]`,[[],false]],
+ [mode+'：列入工資的固定加項算進最低工資',S(29000,'{emp:{fixedItems:[{type:"add",name:"職務加給",amount:600}]}}')+'setReview(id,"perfect","ok");return floors(x.calc())',[]],
+ [mode+'：2026-11 不新增檢查',S(29400,'{ym:"2026-11"}')+'return floors(x.calc())',[]],
+ [mode+'：已確認月份維持快照',S(29400)+'x.r.confirmed=true;x.r.snapshot={net:12345,leavePayrollBlocks:[]};return compute(x.e,x.ym).leavePayrollBlocks',[]]);}
+cases.push(
+ ['課輔／行政：未核對全時的人只警告、不擋','const x=low("standard",29400,{emp:{fullTimeMonthly:false}});x.e.sched.d5.end="15:00";const c=x.calc();return [floors(c),c.warns.some(w=>/月工資 29,400 低於/.test(w)),/最多可扣/.test(row(x,"perfect").detail)]',[[],true,false]],
+ ['寒假月份津貼隨全勤改變：提示的上限剛好達標，多一元就不達標','const x=low("academic",28000,{ym:"2027-01",cfg:{allowance:4000,start:"2027-01-01",end:"2027-01-10"}});x.e.sched.d6={type:"rest",start:"09:00",end:"12:00"};x.r.otEvents=[2,9,16,23,30].map(d=>({date:"2027-01-"+String(d).padStart(2,"0"),type:"rest",hours:3}));const cs=[];for(let b=27000;b<30900;b+=130){x.e.base=b;x.r.reviews={};const m=/最多可扣 ([\\d,]+) 元/.exec(row(x,"perfect").detail);if(!m)continue;const n=+m[1].replace(",","");if(!n)continue;const t=v=>{setReviewAmount(x.e.id,"perfect",String(v));return floors(x.calc()).length;};cs.push([t(n),t(n+1)].join()+(x.calc().earnings.find(q=>q[0]==="寒暑期教學津貼")[1]<4000));}return [cs.length>0,[...new Set(cs)]]',[true,['0,1true']]]);
+for(const [name,body,expected] of cases){run(`ymIs('2026-12')`);assert.deepEqual(read(body),expected,name);console.log('PASS',name);}
 
+run(`ymIs('2026-12')`);
 // 主管核定不扣薪走正式入口（須有自排特休保留設定）；被核定的分鐘不扣，全勤仍依實際出勤。
 run(`var w=setup([60,20],{emp:{hire:'2025-01-01',leaveSystem:'anniv',annualReserve:{days:7,from:'2026-12'}}});setLateWaiver(w.e.id,day(w.ym,0));setAbs(w.e.id,'part',day(w.ym,1),-1,'late');`);
 assert.deepEqual(read('const c=w.calc();return [...money(c),c.late.waivedMin,c.late.totalMin]'),[0,48,34952,60,20]);
