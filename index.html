@@ -549,7 +549,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <li><b>工資基礎</b> ＝ 底薪 ＋ 勾選「計入工資」的固定項目（預設全勤獎金、暑期津貼）。<b>時薪</b> ＝ 工資基礎 ÷ 240；<b>日薪</b> ＝ 工資基礎 ÷ 30。加班費、請假扣薪、特休未休工資皆以此計算。</li>
         <li><b>加班費</b>（§24、§39），<b>逐日</b>計算：平日延長工時前 2 時 <code>×4/3</code>、再 2 時 <code>×5/3</code>；休息日前 2 時 <code>×4/3</code>、2–8 時 <code>×5/3</code>、8–12 時 <code>×8/3</code>；國定假日出勤 8 小時內加發 1 日工資，超過 8 小時部分 <code>×4/3</code>、<code>×5/3</code>。</li>
         <li><b>病假</b>（請假規則 §4）：一年內未超過 30 日部分半薪，超過部分不給薪（依同年度各月累計）。<b>生理假</b>每年 3 日不併入病假，半薪；超過併入病假。<b>事假</b>（含家庭照顧假）不給薪。<b>婚、喪、公假</b>照給工資。</li>
-        <li><b>全勤獎金</b>（請假規則 §9、性平法 §21）：婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假<b>不得</b>影響全勤；普通傷病假只能按日數比例扣發（<code>全勤 × 病假日數 ÷ 30</code>），或選擇不扣；一般事假可設定是否取消。</li>
+        <li><b>全勤獎金</b>（請假規則 §9、性平法 §21）：婚喪公假、家庭照顧假、照顧家人事假、生理假、安胎／未滿3月流產未請產假之病假<b>不得</b>影響全勤；普通傷病假只能按日數比例扣發（<code>全勤 × 病假日數 ÷ 30</code>），或選擇不扣；一般事假可設定是否取消。2026 年 12 月起，到職或離職未滿整月按在職日數比例發給，算法與底薪相同。</li>
         <li><b>颱風假</b>（天然災害發生事業單位勞工出勤管理及工資給付要點）：停止上班日未出勤不算缺勤、不扣全勤、不計遲到；工資預設不給薪（依勞資約定，應載明於勞動契約或工作規則；可改為照給）；照常出勤者可設定加給。相關金額列入審核。</li>
         <li><b>單日缺勤</b>：同日遲到與早退按實際分鐘、不進位。1～120 分鐘，已簽授權且當月未撤回者可由主管在「120 分鐘內出勤處理」按實際分鐘批次抵充，不另送假單；超過 120 分鐘，整筆在「缺勤人工審批」由主管逐日審批，完成前不能確認薪資或正式出單。鎖血擋住特休抵充時，主管可逐筆選擇不扣薪；不抵特休、不登記假單、仍保留出勤紀錄。選定一般假別後該日仍依假別計算。</li>
         <li><b>特休預支</b>：有日期的正式特休，整天或部分時數均可預支；遲到早退與缺勤批次抵充仍只用現有餘額。特休年度終結當月，請在薪資單選擇「抵下期特休／公司吸收／按日薪扣回」，未審核不結轉、不扣回；抵下期或扣薪須先核對員工約定。</li>
@@ -561,7 +561,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
         <li><b>特休未休工資</b>（施行細則 §24-1）：未休日數 × 一日工資（工資基礎 ÷ 30）。<b>離職當月</b>自動加入；<b>年度終結</b>當月依員工設定自動結清，或遞延至次年度（遞延日數優先扣除，次年度終結仍未休則發給）。曆年制離職時若累計給假少於週年制，差額一併補足。</li>
         <li><b>破月計薪</b>：底薪、暑期津貼 ＝ 月額 ÷ 基準日數 × 在職曆日數（基準可選當月曆日數或固定 30 日）。<b>勞保、勞退</b>按投保日數（每月以 30 日計）比例；<b>健保</b>月底在保收全月，月中離職（非月底）當月不收。</li>
         <li><b>勞退</b>：雇主提繳 6% 不從薪資扣除，僅於薪資單與總表列示；員工自提（0–6%）列為應扣項目。</li>
-        <li><b>審核</b>：系統自動計算或更正補足的金額（打卡加班費、定額補足差額、國定假日照給、特休未休工資、破月底薪與勞健保、全勤扣發、曠職、遲到早退扣薪、病假逾上限、出勤待確認）一律列為「待審核」，逐項通過或不採用後才能確認薪資單。</li>
+        <li><b>審核</b>：系統自動計算或更正補足的金額（打卡加班費、定額補足差額、國定假日照給、特休未休工資、破月底薪、全勤與勞健保、全勤扣發、曠職、遲到早退扣薪、病假逾上限、出勤待確認）一律列為「待審核」，逐項通過或不採用後才能確認薪資單。</li>
         <li><b>確認</b>：薪資單按「確認」後會鎖定當月金額並列入「薪資紀錄」，之後修改員工設定不會影響已確認月份；取消確認即恢復即時計算。所有操作記錄於異動紀錄。</li>
       </ul>
     </div>
@@ -2442,6 +2442,8 @@ function menstrualAllocation(e,ym,current){
 // 全勤扣減與遲到扣薪各列一項審核，主管核薪時可逐人逐月不採用。
 // 工作規則自 2026 年 12 月起適用；之前的薪資月份即使解鎖重算也維持原規則。
 const SCHOOL_LATE_WAGE_FROM='2026-12';
+// 工作規則第 19 條：到職或離職未滿整月，全勤與底薪同樣按在職日數比例。
+const PERFECT_PRORATE_FROM='2026-12';
 function schoolLateByMinute(school,ym){return !!school&&ym>=SCHOOL_LATE_WAGE_FROM;}
 function validSchoolMode(cfg,ym){return !!cfg&&cfg.ym===ym&&['academic','standard'].includes(cfg.mode);}
 const SCHOOL_LABELS=['寒暑期教學津貼','休息日定額加班費','休息日加班補差額','續班獎金','休息日加班費（寒假優先）'];
@@ -2804,8 +2806,10 @@ function writeSchoolPay(form,remove){
   save();renderSlips();
 }
 function schoolPayBlock(e,c){
-  if(c.locked||isHourly(e)||!c.pr.employed||c.pr.partial)return '';
+  if(c.locked||isHourly(e)||!c.pr.employed)return '';
   const ym=curYM(),cfg=peekRec(e.id,ym)?.schoolPay;
+  // 先套用規則、後來才登記到離職日：設定表單不適用，但仍須能撤回，否則本月無法確認。
+  if(c.pr.partial)return cfg?`<form class="note no-print" data-eid="${esc(e.id)}" data-ym="${esc(ym)}" data-school-version="${esc(JSON.stringify(cfg))}" onsubmit="event.preventDefault()"><b>百宏薪資規則不適用未滿整月的員工</b>　本月已套用，所以不能確認。撤回後改用員工設定計薪，全勤仍按在職日數比例；遲到早退改照員工設定處理，請再核對。 <button class="btn danger tiny" type="button" onclick="writeSchoolPay(this.form,true)">撤回本月設定</button></form>`:'';
   const rec=peekRec(e.id,ym);
   const separate=cfg?.bonusBasis==='separate'&&cfg.bonus>0?
     '<p>請逐月核對加班差額，以及適用投保與勞退提繳；此處不會自動調整。'+
@@ -2951,12 +2955,23 @@ function computeLive(e,ym,r,budgetEvidence=null){
   }
   // 全勤
   const lateByMinute=!hrly&&schoolLateByMinute(school,ym);let schoolCut=0;
-  const perfectFull=pr.employed?(school?(Number.isSafeInteger(school.cfg.attendance)&&school.cfg.attendance>=0?school.cfg.attendance:0):(+e.perfect||0)):0;let perfect=perfectFull,perfectStatus='ok',perfectNote='';
+  // perfectMonth＝整月基準；perfectFull＝本月在職期間可領的上限，之後的遲到、事假、病假、曠職都從這裡扣。
+  const perfectMonth=pr.employed?(school?(Number.isSafeInteger(school.cfg.attendance)&&school.cfg.attendance>=0?school.cfg.attendance:0):(+e.perfect||0)):0;
+  let perfectFull=perfectMonth,perfectStatus='ok',perfectNote='',perfectSick=0,partialNote='';
+  if(pr.partial&&perfectMonth>0&&ym>=PERFECT_PRORATE_FROM){
+    const due=Math.round(perfectMonth*pr.factor),cap=perfectMonth-due;
+    if(cap>0){
+      perfectFull=perfectMonth-decideAmount('perfectPartial','全勤按在職日數比例',`在職 ${pr.inDays}/${pr.monthDays} 日，與底薪同一比例：整月 ${N(perfectMonth)} × ${pr.inDays} ÷ ${pr.baseDays} ＝ ${N(due)} 元，少發 ${N(cap)} 元。不採用則以整月金額計；員工設定的全勤若已自行折算過，也請按不採用`,cap,JSON.stringify({v:1,perfectMonth,start:pr.startDay,end:pr.endDay,base:pr.baseDays}));
+      if(perfectFull<perfectMonth)partialNote=`在職 ${pr.inDays}/${pr.monthDays} 日，`+(perfectFull===due?'按比例':'主管核定')+`以 ${N(perfectFull)} 元計（整月 ${N(perfectMonth)} 元）`;
+    }
+  }
+  let perfect=perfectFull;
   if(A.absent>0&&absentOK&&perfectFull>0){perfect=0;perfectStatus='void';perfectNote='曠職 '+A.absent+' 天，取消全勤';}
   else if(school){
     const late=lateRaw({...e,lateGrace:15,lateUnit:0},lateRec);
     const cause=ML.personal>0||late.attendanceOver||restPersonal>0;
-    let cut=cause?Math.max(0,Math.min(perfectFull,Number(school.cfg.cut)||0)):0,restored='';
+    const monthCut=Math.min(perfectMonth,Number(school.cfg.cut)||0);
+    let cut=cause?Math.max(0,perfectFull===perfectMonth?monthCut:Math.round(monthCut*perfectFull/perfectMonth)):0,restored='';
     if(lateByMinute&&cut){
       const lateMin=late.totalMin+late.waivedMin,personalMin=Math.round(ML.personal*60),sum=lateMin+personalMin+restPersonal;
       const why=[lateMin&&'遲到早退 '+lateMin+' 分',personalMin&&'一般事假 '+personalMin+' 分',restPersonal&&'休息日未出勤 '+restPersonal+' 分'].filter(Boolean).join('、')+(sum>15?`，合計超過 15 分鐘門檻 ${sum-15} 分`:'');
@@ -2964,21 +2979,26 @@ function computeLive(e,ym,r,budgetEvidence=null){
       if(kept<cut)restored=kept?'主管核定全勤扣 '+N(kept):'主管核定全勤照發 '+N(cut);
       cut=schoolCut=kept;
     }
-    const sickCut=Math.min(perfectFull,Math.floor(perfectFull*ordinarySickD/30+1e-9));
+    const sickCut=perfectSick=Math.min(perfectFull,Math.floor(perfectMonth*ordinarySickD/30+1e-9));
     perfect=Math.max(0,perfectFull-cut-sickCut);
     if(cut||sickCut){perfectStatus=perfect===0?'void':'cut';perfectNote=[cut&&!restored&&(restPersonal?'核實休息日加班未出勤（依一般事假判全勤）：扣 ':'一般事假或遲到早退累計逾 15 分鐘：扣 ')+N(cut),sickCut&&'普通病假按比例扣 '+N(sickCut)].filter(Boolean).join('；');}
     if(restored)perfectNote=[restored,perfectNote].filter(Boolean).join('；');
   }
   else if(e.voidPersonal!==false&&perD>0&&perfectFull>0){perfect=0;perfectStatus='void';perfectNote='請事假，取消全勤';}
   else if(L.voids&&perfectFull>0){perfect=0;perfectStatus='void';perfectNote=L.offsetFallback?'遲到早退逾寬限且特休不足，取消全勤':'遲到早退逾寬限，取消全勤';}
-  else if(e.sickPolicy!=='none'&&ordinarySickD>0&&perfectFull>0){perfect=Math.max(0,Math.ceil(perfectFull*(1-ordinarySickD/30)-1e-9));perfectStatus='cut';perfectNote='普通病假 '+D2(ordinarySickD)+' 日，全勤按比例扣 '+N(perfectFull-perfect);}
-  if(!school&&perfectFull-perfect>0&&decide('perfect',perfectStatus==='void'?'取消全勤獎金':'全勤獎金按比例扣發',perfectNote,perfectFull-perfect,JSON.stringify({v:2,ym,perfectFull,sickPolicy:e.sickPolicy,voidPersonal:e.voidPersonal,ordinarySickD,protectedSick:ML.protectedSick,perD,carePersonalD,famD,absent:A.absent,absentH:A.absentH,absentOK,late:L,days:r.days,absChoice:r.absChoice,att:r.att}))==='no'){perfect=perfectFull;perfectNote+='（審核不採用，照發）';perfectStatus='ok';}
+  else if(e.sickPolicy!=='none'&&ordinarySickD>0&&perfectFull>0){perfect=Math.max(0,Math.ceil(perfectFull-perfectMonth*ordinarySickD/30-1e-9));perfectSick=perfectFull-perfect;perfectStatus='cut';perfectNote='普通病假 '+D2(ordinarySickD)+' 日，全勤按比例扣 '+N(perfectFull-perfect);}
+  if(!school&&perfectFull-perfect>0&&decide('perfect',perfectStatus==='void'?'取消全勤獎金':'全勤獎金按比例扣發',perfectNote,perfectFull-perfect,JSON.stringify({v:2,ym,perfectFull,sickPolicy:e.sickPolicy,voidPersonal:e.voidPersonal,ordinarySickD,protectedSick:ML.protectedSick,perD,carePersonalD,famD,absent:A.absent,absentH:A.absentH,absentOK,late:L,days:r.days,absChoice:r.absChoice,att:r.att}))==='no'){perfect=perfectFull;perfectSick=0;perfectNote+='（審核不採用，照發）';perfectStatus='ok';}
+  if(partialNote){if(perfectStatus==='ok')perfectStatus='partial';perfectNote=[partialNote,perfectNote].filter(Boolean).join('；');}
   // 勞動部病假與全勤 Q10：事病假、加班以當月實發全勤推算工資；不改員工設定／歷史特休基準。
-  const paidPerfect=r.overrides&&r.overrides['全勤獎金']!=null&&r.overrides['全勤獎金']!==''?+r.overrides['全勤獎金']:perfect;
+  const perfectOverridden=r.overrides&&r.overrides['全勤獎金']!=null&&r.overrides['全勤獎金']!=='';
+  const paidPerfect=perfectOverridden?+r.overrides['全勤獎金']:perfect;
+  // 底薪以整月金額換算時薪、日薪，全勤也須還原成整月金額；不能因在職日數少而壓低加班費。
+  const sickBack=perfectOverridden?0:perfectSick;
+  const wagePerfect=perfectFull>0&&perfectFull<perfectMonth&&paidPerfect>0?Math.min(Math.max(perfectMonth,paidPerfect),(paidPerfect+sickBack)*perfectMonth/perfectFull-sickBack):paidPerfect;
   if(school&&school.bonus&& !['include','separate'].includes(school.cfg.bonusBasis))school.issues.push('續班獎金的工資及加班費歸屬尚未核對。');
   const schoolGroups=school?.special?schoolOvertimeGroups(school,ym,(r.otEvents||[]).concat(A.ot)):null;
   if(school?.winterPriority){
-    const normal=wageBase({...e,perfect:paidPerfect,summer:school.cfg.bonusBasis==='include'?school.bonus:0,wageSummer:true,wagePerfect:true});
+    const normal=wageBase({...e,perfect:wagePerfect,summer:school.cfg.bonusBasis==='include'?school.bonus:0,wageSummer:true,wagePerfect:true});
     Object.assign(school,schoolPrioritySplit(school.pool,normal,schoolGroups.coverFactor));
   }
   // 休息日班次依實際出勤計加班費，手動登記的遲到早退只算門檻，不再從平日工資扣。
@@ -2986,7 +3006,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const wageLateRec=restLate.length?{...lateRec,lateEvents:lateRec.lateEvents.filter(x=>!restLate.includes(x))}:lateRec;
   const lateThresholdMin=lateByMinute?Math.round(ML.personal*60)+restPersonal+lateRaw(e,lateRec).totalMin-lateRaw(e,wageLateRec).totalMin:0;
   if(restLate.length)warns.push('非工作日登記的遲到早退（'+restLate.map(x=>x.date).join('、')+'）只計入 15 分鐘門檻，不扣平日工資。');
-  const payEmployee=hrly?e:{...e,perfect:paidPerfect,...(school?{summer:(school.special?school.allowance:(e.wageSummer===false?0:+e.summer||0))+(school.cfg.bonusBasis==='include'?school.bonus:0),wageSummer:true,wagePerfect:true,lateGrace:15,lateUnit:0,lateePolicy:lateByMinute?'both':'voidPerfect',lateThresholdMin}:{})};
+  const payEmployee=hrly?e:{...e,perfect:wagePerfect,...(school?{summer:(school.special?school.allowance:(e.wageSummer===false?0:+e.summer||0))+(school.cfg.bonusBasis==='include'?school.bonus:0),wageSummer:true,wagePerfect:true,lateGrace:15,lateUnit:0,lateePolicy:lateByMinute?'both':'voidPerfect',lateThresholdMin}:{})};
   hr=hourly(payEmployee);dw=daily(payEmployee);ot=otSummary(payEmployee,r,A);L=processLate(payEmployee,wageLateRec,ym,LS);
   if(lateByMinute){L.voids=L.voids&&schoolCut>0&&schoolCut===perfectFull;L.perfectCut=schoolCut;}
   if(hrly){
@@ -3131,7 +3151,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(lateDeduct){
     const lateDetail=`${L.remMin!=null?'未抵扣 '+D2(L.remMin)+' 分':'累計 '+L.totalMin+' 分'}${L.totalMin<=L.grace?'（連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分）':''} × 時薪 ${N(hr)}`;
     if(lateByMinute){
-      const key='school:'+JSON.stringify([L.detail,wageBase({...e,perfect:perfectFull}),school.cfg])+'|';
+      const key='school:'+JSON.stringify([L.detail,wageBase({...e,perfect:perfectMonth}),school.cfg])+'|';
       lateDeduct=decideAmount('late','遲到早退扣薪',lateDetail,L.deduct,key+L.deduct,key);
     }else if(decide('late','遲到早退扣薪',lateDetail,lateDeduct)==='no')lateDeduct=0;
   }
@@ -3205,7 +3225,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
     const floor=Math.ceil(Math.max(0,minimum.month*(1-(0.5*sickHalf+sickFull)/30))-1e-9);
     sickFloorRequired=floor;
   }
-  const sickMixedFloor=!hrly&&sickD>0&&(!onlySick||pr.partial||!minimum)&&(!minimum||(school?monthRegularWage-Math.max(0,paidPerfect):wageBase(e)-perfectFull)<minimum.month);
+  const sickMixedFloor=!hrly&&sickD>0&&(!onlySick||pr.partial||!minimum)&&(!minimum||(school?monthRegularWage-Math.max(0,wagePerfect):wageBase(e)-perfectMonth)<minimum.month);
   if(sickMixedFloor){
     const msg='病假涉及破月／混合缺勤／其他年度，且扣全勤後可能低於最低工資；目前未自動推定底線，請先另行核算並完成計算規則，禁止確認。';leavePayrollBlocks.push(msg);warns.push(msg);
   }
@@ -3300,7 +3320,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(reviews.some(x=>x.key==='sickFloor'&&x.st!=='ok')){const msg='病假最低工資補足尚未個別核對，以下僅未完成草稿，不可付款或正式輸出。';leavePayrollBlocks.push(msg);warns.push(msg);}
   if(ov['全勤獎金']!=null&&ov['全勤獎金']!==''){
     perfectStatus='manual';perfectNote='全勤已手動覆寫為 '+N(+ov['全勤獎金'])+' 元實發（原自動試算 '+N(perfect)+' 元；不再另扣原試算差額）';
-    const original=reviews.find(x=>x.key==='perfect');if(original){original.label='全勤原自動試算差額（已覆寫，不另扣薪）';original.detail=perfectNote;}
+    for(const original of reviews.filter(x=>['perfect','perfectPartial'].includes(x.key))){original.label='全勤原自動試算差額（已覆寫，不另扣薪）';original.detail=perfectNote;}
   }
   // 預發只是已付款對帳。保留應發、加班底線與所有投保計算，不用覆寫權繞過。
   const p=r.otAdvance;
@@ -4643,7 +4663,7 @@ function renderAdj(){
   const body=$('adjBody');
   if(!state.employees.length){body.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">請先於步驟 1 建立員工</td></tr>';return;}
   body.innerHTML=state.employees.map(e=>{const m=peekRec(e.id,curYM())||blankRec(),c=compute(e),dis=m.confirmed?' disabled':'';
-    const badge=c.perfectStatus==='manual'?'<span class="pill gold">手動覆寫</span>':c.perfectStatus==='void'?'<span class="pill warn">取消</span>':c.perfectStatus==='cut'?'<span class="pill gold">病假比例扣</span>':'<span class="pill ok">發放</span>';
+    const badge=c.perfectStatus==='manual'?'<span class="pill gold">手動覆寫</span>':c.perfectStatus==='void'?'<span class="pill warn">取消</span>':c.perfectStatus==='partial'?'<span class="pill gold">按在職日數</span>':c.perfectStatus==='cut'?'<span class="pill gold">病假比例扣</span>':'<span class="pill ok">發放</span>';
     return `<tr><td>${esc(e.name)}${m.confirmed?' <span class="pill ok">已確認</span>':c.pendingReviews?' <span class="pill gold">待審核 '+c.pendingReviews+'</span>':''}</td>
       <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他獎金" value="${m.otherBonus||''}"${dis} data-eid="${esc(e.id)}" oninput="setAdj(this.dataset.eid,'otherBonus',this.value)"></td>
       <td class="editable"><input class="num" type="number" aria-label="${esc(e.name)} 的其他代扣" value="${m.otherDeduct||''}"${dis} data-eid="${esc(e.id)}" oninput="setAdj(this.dataset.eid,'otherDeduct',this.value)"></td>
@@ -5457,7 +5477,7 @@ function setReview(eid,key,d){if(key==='annualNeg')return editAnnualNegReview(ei
   const optL=it.opts&&(it.opts.find(o=>o[0]===d)||[])[1];
   addLog(optL?'審核：'+optL:d==='ok'?'審核通過':'審核不採用',`${it.label}${it.amt?'（'+N(it.amt)+'）':''}：${it.detail}`,curYM(),eid);save();renderSlips();}
 // 主管改填本月實扣金額；0 等同不採用。與手動覆寫共用同一筆決定，避免兩個入口的金額不一致。
-const REVIEW_AMOUNT_LABELS={late:'遲到/早退扣薪',perfect:'全勤獎金'};
+const REVIEW_AMOUNT_LABELS={late:'遲到/早退扣薪',perfect:'全勤獎金',perfectPartial:'全勤獎金'};
 function adjustableReview(eid,key){const e=emp(eid),m=e&&mrec(eid);return e&&!m.confirmed?computeLive(e,curYM(),m).reviews.find(x=>x.key===key&&x.adj):null;}
 function dropReviewOverride(m,key,eid){const lb=REVIEW_AMOUNT_LABELS[key];if(lb&&m.overrides?.[lb]!=null&&m.overrides[lb]!==''){delete m.overrides[lb];addLog('恢復自動計算',lb+'（改由審核金額決定）',curYM(),eid);}}
 function setReviewAmount(eid,key,raw){
@@ -5469,7 +5489,13 @@ function setReviewAmount(eid,key,raw){
   addLog('審核調整金額',`${it.label}：${N(from)} → ${N(amt)} 元（計算 ${N(it.amt)} 元）；${it.detail}`,curYM(),eid);save();renderSlips();return true;}
 // 薪資單欄位與「最後確認／修改」改到這兩項時，轉成同一筆審核；沒有對應審核則回傳 false，照原覆寫流程。
 function editReviewedAmount(eid,label,v){
-  const key=Object.keys(REVIEW_AMOUNT_LABELS).find(k=>REVIEW_AMOUNT_LABELS[k]===label),it=key&&adjustableReview(eid,key);
+  let key=Object.keys(REVIEW_AMOUNT_LABELS).find(k=>REVIEW_AMOUNT_LABELS[k]===label),it=key&&adjustableReview(eid,key);
+  // 只有「按在職日數比例」一項、沒有其他全勤扣減時，欄位金額也轉成該項審核；超出範圍仍照原覆寫流程。
+  if(!it&&key==='perfect'&&adjustableReview(eid,'perfectPartial')){
+    const m=mrec(eid),c=computeLive(emp(eid),curYM(),{...m,overrides:{...m.overrides,[label]:''}}),q=c.reviews.find(x=>x.key==='perfectPartial');
+    const amt=val(c.earnings,label)+(q.set??(q.st==='no'?0:q.amt))-Number(String(v).replace(/[,\s]/g,''));
+    if(!c.reviews.some(x=>x.key==='perfect')&&(String(v).trim()===''||Number.isSafeInteger(amt)&&amt>=0&&amt<=q.amt)){key='perfectPartial';it=q;}
+  }
   if(!it)return false;
   const text=String(v).replace(/[,\s]/g,'');
   if(text===''){const m=mrec(eid);dropReviewOverride(m,key,eid);if(m.reviews?.[key]){delete m.reviews[key];addLog('恢復自動計算',it.label+'，待重新審核',curYM(),eid);}save();}
