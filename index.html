@@ -2952,7 +2952,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
     if(lateByMinute&&cut){
       const lateMin=late.totalMin+late.waivedMin,personalMin=Math.round(ML.personal*60),sum=lateMin+personalMin+restPersonal;
       const why=[lateMin&&'遲到早退 '+lateMin+' 分',personalMin&&'一般事假 '+personalMin+' 分',restPersonal&&'休息日未出勤 '+restPersonal+' 分'].filter(Boolean).join('、')+(sum>15?`，合計超過 15 分鐘門檻 ${sum-15} 分`:'');
-      if(decide('perfect',cut===perfectFull?'取消全勤獎金':'全勤獎金扣減',why+'。不採用則全勤照發',cut,JSON.stringify({v:3,perfectFull,cut,late:late.detail,waived:late.waived,personalMin,restPersonal}))==='no'){restored='遲到早退或事假的全勤扣減 '+N(cut)+' 審核不採用，照發';cut=0;}
+      if(decide('perfect',cut===perfectFull?'取消全勤獎金':'全勤獎金扣減',why+'。不採用則全勤照發',cut,JSON.stringify({v:3,perfectFull,cut,late:late.detail,waived:late.waived,personalMin,restPersonal}))==='no'){restored='主管核定全勤照發 '+N(cut);cut=0;}
       schoolCut=cut;
     }
     const sickCut=Math.min(perfectFull,Math.floor(perfectFull*ordinarySickD/30+1e-9));
@@ -4657,6 +4657,7 @@ function lateSlipNotes(c){
   const notes=lateSlipGroup('平日遲到／早退',ordinary.filter(x=>!restDates.has(x.date)),(Number(L.totalMin)||0)-restDuplicate);
   if(notes.length){
     if(L.paidByPunch)notes.push('依打卡實際工時計薪，未計薪時間不另扣。');
+    else if(L.over&&!L.voids&&!L.deduct&&!L.offsetDays)notes.push('主管核定本月不扣。');
     else if(L.over)notes.push((L.totalMin<=L.grace?'連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分鐘':'逾寬限')+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
     else if(Number.isFinite(L.grace))notes.push(`未逾 ${L.grace} 分鐘寬限。`);
   }
