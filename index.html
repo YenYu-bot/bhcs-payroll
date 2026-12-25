@@ -97,7 +97,7 @@ h2.vh{font-size:20px;margin:0 0 4px;letter-spacing:.3px}
 .f .hint{font-size:11.5px;color:var(--muted);margin-top:4px}
 .slip-review{padding:10px 22px;background:#fffbea;border-bottom:1px solid var(--line);font-size:12.5px}
 .rv-tbl{width:100%;border-collapse:collapse}.rv-tbl td{padding:6px 6px;border-top:1px dashed var(--line);vertical-align:top}.rv-tbl td:first-child{width:70px}.rv-tbl td.num{font-family:var(--mono);text-align:right;width:80px}
-.rv-tbl .btn{margin-left:4px}.rv-actions{white-space:nowrap;text-align:right}
+.rv-tbl .btn{margin-left:4px}.rv-adj{margin-top:6px;white-space:nowrap}.rv-adj input{width:84px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;text-align:right;font:inherit}.rv-actions{white-space:nowrap;text-align:right}
 @media(max-width:600px){
   .rv-tbl--legacy-cap,.rv-tbl--legacy-cap tbody{display:block;width:100%}
   .rv-tbl--legacy-cap tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:8px 0;border-top:1px dashed var(--line)}
@@ -2818,7 +2818,7 @@ function schoolPayBlock(e,c){
   ${separate}<p>特休未休工資另列；依本人期末或離職結算，不因本月發續班獎金而提前折現。</p>`;
   return `<details class="note no-print"${cfg?' open':''}><summary><b>百宏薪資規則｜全勤、休息日加班、續班與寒暑期${cfg?'（本月已設定）':'（未套用）'}</b></summary>
   <p>僅影響此員工、此薪資月。寒暑假起訖是本月範圍（兩端皆含），整月學期留白；整月寒暑假填當月第一天至最後一天。1、2 月有寒假時，先付列入月額的休息日加班，餘額列津貼，不按寒假日數比例拆分。</p>
-  <p>自 2026 年 12 月薪資起，當月遲到、早退與事假合計逾 15 分鐘時，除全勤扣減外，平日遲到早退也按實際分鐘扣薪；已核准抵充特休或主管核定不扣薪的分鐘不扣。全勤扣減與遲到扣薪在下方「系統自動計算／更正項目」分開審核，主管可逐項按「不採用」照發。</p>
+  <p>自 2026 年 12 月薪資起，當月遲到、早退與事假合計逾 15 分鐘時，除全勤扣減外，平日遲到早退也按實際分鐘扣薪；已核准抵充特休或主管核定不扣薪的分鐘不扣。全勤扣減與遲到扣薪在下方「系統自動計算／更正項目」分開審核，主管可逐項通過、改填要扣的金額，或按「不採用」照發。</p>
   <details>
     <summary><b>休息日加班已核准特休｜同月結算規則與試算</b></summary>
     <p>僅限已約定、未取消的休息日加班，且員工申請的特休已核准、適用及時數也已核實。核准特休的時段按休息日加班費級距給付，不以平日底薪折算；只把實際出勤的分鐘列為加班工時。當月按已核實的出勤與假別結算，和同月預發加班費對帳，不跨月扣抵，不與定額／補差額重複列付。</p>
@@ -2884,6 +2884,14 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const rv=r.reviews||{},reviews=[];
   const decide=(key,label,detail,amt,sig,ack)=>{if(!amt&&!sig)return 'none';sig=sig||String(Math.round(amt));const x=rv[key];const st=x&&x.v===sig&&(!ack||x.d==='ok')?x.d:'pending';
     reviews.push({key,label,detail,amt:Math.round(amt||0),sig,st,ack:!!ack});return st;};
+  // 可由主管改填金額的扣款審核：回傳實際要扣的金額。計算金額是上限；原核定超過新上限就重審，不自行改小。
+  // keep：「不採用」與改填金額只要這段依據相同就沿用；「通過」則須整筆相同。
+  const decideAmount=(key,label,detail,cap,sig,keep=sig)=>{
+    const x=rv[key],same=x&&(x.v===sig||['no','amt'].includes(x.d)&&String(x.v).startsWith(keep));
+    const set=same&&x.d==='amt'?x.amt:null,valid=Number.isSafeInteger(set)&&set>=0&&set<=cap,over=set!=null&&!valid;
+    const st=same&&!over?x.d:'pending';
+    reviews.push({key,label,detail:detail+(over?`。原核定 ${N(set)} 元超過目前計算金額，請重新決定`:''),amt:cap,sig,st,ack:false,adj:true,...(valid?{set}:{})});
+    return valid?set:st==='no'?0:cap;};
   const autoDays=(r.days||[]).filter(d=>d.hours==null||d.hours==='').filter(d=>(d.status||'work')!=='notScheduled');
   const hourlyCheck=autoDays.length&&(+e.hourRound>0||+e.brkMin>0||usesScheduleHours(e));
   if(hourlyCheck){const detail='自動工時按分鐘，不捨去已工作分鐘。'+(+e.hourRound>0?'舊工時捨去設定已停用。':'')+(+e.brkMin>0?'已依設定扣休息 '+e.brkMin+' 分；請逐日確認確實可自由利用，且打卡 WH 尚未扣過休息；不符請改休息設定或填入核實的淨「計入時數」。':'')+(usesScheduleHours(e)?'排班是計薪依據，不代表實際出勤；若實際工作較長，須核實補登，不能只按較短排班支付。':'');
@@ -2952,12 +2960,13 @@ function computeLive(e,ym,r,budgetEvidence=null){
     if(lateByMinute&&cut){
       const lateMin=late.totalMin+late.waivedMin,personalMin=Math.round(ML.personal*60),sum=lateMin+personalMin+restPersonal;
       const why=[lateMin&&'遲到早退 '+lateMin+' 分',personalMin&&'一般事假 '+personalMin+' 分',restPersonal&&'休息日未出勤 '+restPersonal+' 分'].filter(Boolean).join('、')+(sum>15?`，合計超過 15 分鐘門檻 ${sum-15} 分`:'');
-      if(decide('perfect',cut===perfectFull?'取消全勤獎金':'全勤獎金扣減',why+'。不採用則全勤照發',cut,JSON.stringify({v:3,perfectFull,cut,late:late.detail,waived:late.waived,personalMin,restPersonal}))==='no'){restored='主管核定全勤照發 '+N(cut);cut=0;}
-      schoolCut=cut;
+      const kept=decideAmount('perfect',cut===perfectFull?'取消全勤獎金':'全勤獎金扣減',why+'。不採用則全勤照發',cut,JSON.stringify({v:3,perfectFull,cut,late:late.detail,waived:late.waived,personalMin,restPersonal}));
+      if(kept<cut)restored=kept?'主管核定全勤扣 '+N(kept):'主管核定全勤照發 '+N(cut);
+      cut=schoolCut=kept;
     }
     const sickCut=Math.min(perfectFull,Math.floor(perfectFull*ordinarySickD/30+1e-9));
     perfect=Math.max(0,perfectFull-cut-sickCut);
-    if(cut||sickCut){perfectStatus=perfect===0?'void':'cut';perfectNote=[cut&&(restPersonal?'核實休息日加班未出勤（依一般事假判全勤）：扣 ':'一般事假或遲到早退累計逾 15 分鐘：扣 ')+N(cut),sickCut&&'普通病假按比例扣 '+N(sickCut)].filter(Boolean).join('；');}
+    if(cut||sickCut){perfectStatus=perfect===0?'void':'cut';perfectNote=[cut&&!restored&&(restPersonal?'核實休息日加班未出勤（依一般事假判全勤）：扣 ':'一般事假或遲到早退累計逾 15 分鐘：扣 ')+N(cut),sickCut&&'普通病假按比例扣 '+N(sickCut)].filter(Boolean).join('；');}
     if(restored)perfectNote=[restored,perfectNote].filter(Boolean).join('；');
   }
   else if(e.voidPersonal!==false&&perD>0&&perfectFull>0){perfect=0;perfectStatus='void';perfectNote='請事假，取消全勤';}
@@ -2979,7 +2988,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(restLate.length)warns.push('非工作日登記的遲到早退（'+restLate.map(x=>x.date).join('、')+'）只計入 15 分鐘門檻，不扣平日工資。');
   const payEmployee=hrly?e:{...e,perfect:paidPerfect,...(school?{summer:(school.special?school.allowance:(e.wageSummer===false?0:+e.summer||0))+(school.cfg.bonusBasis==='include'?school.bonus:0),wageSummer:true,wagePerfect:true,lateGrace:15,lateUnit:0,lateePolicy:lateByMinute?'both':'voidPerfect',lateThresholdMin}:{})};
   hr=hourly(payEmployee);dw=daily(payEmployee);ot=otSummary(payEmployee,r,A);L=processLate(payEmployee,wageLateRec,ym,LS);
-  if(lateByMinute)L.voids=L.voids&&schoolCut>0;
+  if(lateByMinute){L.voids=L.voids&&schoolCut>0&&schoolCut===perfectFull;L.perfectCut=schoolCut;}
   if(hrly){
     hourPay=Math.round((A.regH+(+r.att.extraHours||0))*hr);
     paidHolPay=Math.round((A.holidayH+A.offH+ML.paidLeave+annualH-annualShortH)*hr);           // 國定假日適逢排班日、公司給假、婚喪公假、特休：照給
@@ -3117,9 +3126,15 @@ function computeLive(e,ym,r,budgetEvidence=null){
   if(!school&&!hrly&&!annualReserveDays(e,ym)&&(e.lateePolicy||'annualOffset')==='annualOffset'&&L.over&&!L.paidByPunch)decide('lateOffset','遲到早退以特休抵扣（須員工申請或同意）',
     `應抵 ${L.needMin} 分鐘（按實際分鐘，${L.count} 次），可抵 ${Math.round(L.offsetDays*HPD*60)} 分鐘`+(L.remMin>0.5?`，不足 ${D2(L.remMin/60)} 小時改${e.lateFallback==='void'?'取消全勤':'扣薪'}`:'')+'。§38：特休由勞工排定，請確認員工已申請；不採用則全部改'+(e.lateFallback==='void'?'取消全勤':'扣薪'),
     0,JSON.stringify(['lateExact1',L.detail]));
-  // 不採用的決定只認遲到早退明細：恢復全勤會改變時薪與扣款金額，但不必為同樣的分鐘再審一次；通過則金額變動須重審。
-  let lateSig;if(lateByMinute&&L.deduct){const key='school:'+JSON.stringify(L.detail)+'|';lateSig=rv.late?.d==='no'&&String(rv.late.v).startsWith(key)?rv.late.v:key+L.deduct;}
-  let lateDeduct=L.deduct;if(lateDeduct&&decide('late','遲到早退扣薪',`${L.remMin!=null?'未抵扣 '+D2(L.remMin)+' 分':'累計 '+L.totalMin+' 分'}${L.totalMin<=L.grace?'（連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分）':''} × 時薪 ${N(hr)}`,lateDeduct,lateSig)==='no')lateDeduct=0;
+  // 不採用或改填的金額只認遲到明細與底薪、津貼設定：上方全勤決定會改變時薪與計算金額，但不覆蓋主管已填的數字；通過則金額變動須重審。
+  let lateDeduct=L.deduct;
+  if(lateDeduct){
+    const lateDetail=`${L.remMin!=null?'未抵扣 '+D2(L.remMin)+' 分':'累計 '+L.totalMin+' 分'}${L.totalMin<=L.grace?'（連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分）':''} × 時薪 ${N(hr)}`;
+    if(lateByMinute){
+      const key='school:'+JSON.stringify([L.detail,wageBase({...e,perfect:perfectFull}),school.cfg])+'|';
+      lateDeduct=decideAmount('late','遲到早退扣薪',lateDetail,L.deduct,key+L.deduct,key);
+    }else if(decide('late','遲到早退扣薪',lateDetail,lateDeduct)==='no')lateDeduct=0;
+  }
   // 颱風假（天然災害停止上班）：不得視為曠工、扣全勤；工資依設定（勞動部：宜不扣發）
   let typhoonDeduct=0,typhoonPaid=0,typhoonExtra=0;
   if(A.typhoon){const amt=hrly?Math.round(A.typhoonH*hr):wageDeductionYuan(dw*A.typhoonH/HPD);
@@ -3323,7 +3338,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
     annualWholeDates:annualWhole.map(x=>x.date),
     leave:{annualDayUnits:annualLedgerDays,sick:D2(sickD),sickDayUnits:sickD,sickHours:ML.sick,men:D2(menD),...(!hrly&&fullMonthlyMen?{menDayUnits:menD,menHours:ML.menstrual}:{}),sickCap:D2(sickCap),personal:D2(perD+carePersonalD),...(!hrly?{personalHours:ML.personal+ML.carePersonal+annualShortH,familyHours:ML.family}:{}),carePersonal:D2(carePersonalD),protectedSick:D2(H(ML.protectedSick)+ML.fullLeaveDays.protectedSick),family:D2(famD),paid:D2(paidD),annualH:D2(annualH),sickYear:D2(sickPrior+sickAll),sickFullDays:legacyOverCapNotApplied?0:D2(sickFull)},
-    late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,waived:L.waived,waivedMin:L.waivedMin,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback,legacyOffsets:L.offsetDays>0?LS.lateByDate[ym]||[]:[]},
+    late:{paidByPunch:!!L.paidByPunch,needMin:L.needMin,remMin:L.remMin||0,detail:L.detail,totalMin:L.totalMin,count:L.count,waived:L.waived,waivedMin:L.waivedMin,grace:L.grace,over:L.over,deduct:lateDeduct,voids:L.voids,offsetDays:L.offsetDays,offsetFallback:L.offsetFallback,...(lateByMinute?{perfectCut:schoolCut,autoDeduct:L.deduct}:{}),legacyOffsets:L.offsetDays>0?LS.lateByDate[ym]||[]:[]},
     pensionEr,pr,overridden:ovList,confirmed:!!r.confirmed,locked:false,
     leaveCur:LS.cur?{label:LS.cur.label,start:LS.cur.start,end:LS.cur.end,days:LS.cur.days,carryIn:LS.cur.carryIn,negIn:D2(LS.cur.negIn||0),used:D2(LS.cur.used)}:null};}
 function visibleRows(c,arr){const core=c.payType==='hourly'?['工時工資','勞保費','健保費']:['底薪','勞保費','健保費'];return arr.filter(x=>x[1]!==0||x[0]===REST_LEAVE_WAGE_LABEL||core.includes(x[0])||c.overridden.includes(x[0]));}
@@ -4166,7 +4181,7 @@ function renderDet(){if(det.kind==='attLeave')return renderAttendanceLeaveDetail
     if(c.annualLeft<0)s+='<br><b style="color:var(--neg)">特休已透支</b>';}
   else{const L=c.late,pol=validSchoolMode(mrec(e.id).schoolPay,curYM())?'school':e.lateePolicy||'annualOffset';s=`本月累計 <b>${L.totalMin}</b> 分（寬限 ${L.grace} 分）`;
     if(L.paidByPunch)s+='　→　計時人員依打卡實際工時計薪，未計薪時間不另扣';
-    else if(L.over){const act=pol==='school'?([L.voids&&'取消當月全勤',L.deduct>0&&'扣薪 -'+N(L.deduct)].filter(Boolean).map(x=>`<b style="color:var(--neg)">${x}</b>`).join('＋')||'主管核定不扣'):pol==='both'?`<b style="color:var(--neg)">取消當月全勤＋扣薪 -${N(L.deduct)}</b>`:pol==='voidPerfect'?'<b style="color:var(--neg)">取消當月全勤</b>':pol==='annualOffset'?`特休抵扣 <b>${D2(L.offsetDays*HPD)}</b> 小時（應抵 ${D2(L.needMin/60)} 小時）`+(L.offsetFallback?`，<b style="color:var(--neg)">特休不足，${[L.voids&&'取消全勤',L.deduct&&'扣薪 -'+N(L.deduct)].filter(Boolean).join('＋')}</b>`:''):`按分鐘扣薪 <b>-${N(L.deduct)}</b>`;s+='　→　超過寬限，'+act;}
+    else if(L.over){const act=pol==='school'?([L.voids?'取消當月全勤':L.perfectCut>0&&'全勤扣 '+N(L.perfectCut),L.deduct>0&&'扣薪 -'+N(L.deduct)].filter(Boolean).map(x=>`<b style="color:var(--neg)">${x}</b>`).join('＋')||'主管核定不扣'):pol==='both'?`<b style="color:var(--neg)">取消當月全勤＋扣薪 -${N(L.deduct)}</b>`:pol==='voidPerfect'?'<b style="color:var(--neg)">取消當月全勤</b>':pol==='annualOffset'?`特休抵扣 <b>${D2(L.offsetDays*HPD)}</b> 小時（應抵 ${D2(L.needMin/60)} 小時）`+(L.offsetFallback?`，<b style="color:var(--neg)">特休不足，${[L.voids&&'取消全勤',L.deduct&&'扣薪 -'+N(L.deduct)].filter(Boolean).join('＋')}</b>`:''):`按分鐘扣薪 <b>-${N(L.deduct)}</b>`;s+='　→　超過寬限，'+act;}
     else s+=L.waivedMin?'　→　沒有超過扣薪適用的寬限':'　→　未超過，不扣全勤、不扣薪';}
   if(det.kind==='late'&&c.late.waivedMin)s+='<br>另有 '+c.late.waivedMin+' 分鐘已由主管核定不扣薪、不抵特休（非請假）；全勤照原規則。';
   if(lock)s+='<br><span class="pill ok">本月薪資單已確認，明細鎖定</span>';
@@ -4657,8 +4672,8 @@ function lateSlipNotes(c){
   const notes=lateSlipGroup('平日遲到／早退',ordinary.filter(x=>!restDates.has(x.date)),(Number(L.totalMin)||0)-restDuplicate);
   if(notes.length){
     if(L.paidByPunch)notes.push('依打卡實際工時計薪，未計薪時間不另扣。');
-    else if(L.over&&!L.voids&&!L.deduct&&!L.offsetDays)notes.push('主管核定本月不扣。');
-    else if(L.over)notes.push((L.totalMin<=L.grace?'連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分鐘':'逾寬限')+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':'')+(L.deduct?`，扣薪 -${N(L.deduct)}`:'')+'。');
+    else if(L.over&&!L.voids&&!L.perfectCut&&!L.deduct&&!L.offsetDays)notes.push('主管核定本月不扣。');
+    else if(L.over)notes.push((L.totalMin<=L.grace?'連同本月事假或休息日未出勤，合計逾 '+L.grace+' 分鐘':'逾寬限')+(L.offsetDays>0?`，特休抵扣 ${D2(L.offsetDays*HPD)} 小時`:'')+(L.voids?'，全勤取消':L.perfectCut?'，全勤扣 '+N(L.perfectCut):'')+(L.deduct?`，扣薪 -${N(L.deduct)}${L.autoDeduct>L.deduct?'（主管核定）':''}`:'')+'。');
     else if(Number.isFinite(L.grace))notes.push(`未逾 ${L.grace} 分鐘寬限。`);
   }
   return notes.concat(lateSlipGroup('主管核定不扣薪（不抵特休，非請假）',L.waived||[]),lateSlipGroup('休息日加班出勤差額（另列，不併入平日）',rest));
@@ -5068,7 +5083,7 @@ function renderOv(){const e=emp(ovEmpId),c=compute(e);
 function ovRow(e,label,unit){if(label===ANNUAL_YEAR_CLAW_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由特休年度透支審核列入，不可覆寫</td></tr>';if(label===REST_LEAVE_WAGE_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由休息日請假人工核對逐日填列，不可覆寫</td></tr>';if(label===OT_PREPAID_LABEL)return '<tr><td>'+esc(label)+'</td><td colspan="2">由同月預發專用欄位核對，不可覆寫</td></tr>';const ov=mrec(e.id).overrides,cur=ov[label],auto=autoVal(e,label),on=(cur!=null&&cur!=='');
   return `<tr><td style="width:42%">${esc(label)}</td><td class="r"><input type="number" class="${on?'ovon':''}" value="${on?cur:''}" placeholder="${label==='特休剩餘'?auto:N(auto)}" data-ov-label="${esc(label)}"></td>
     <td class="auto">${on?'（自動 '+(label==='特休剩餘'?auto:N(auto))+(unit||'')+'）':(unit||'')}</td></tr>`;}
-function setOv(label,v){const m=mrec(ovEmpId);if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL,ANNUAL_YEAR_CLAW_LABEL].includes(label))return;if(v===''){delete m.overrides[label];addLog('恢復自動計算',label,curYM(),ovEmpId);}else{m.overrides[label]=+v;addLog('手動修改',label+' → '+v,curYM(),ovEmpId);}save();
+function setOv(label,v){const m=mrec(ovEmpId);if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL,ANNUAL_YEAR_CLAW_LABEL].includes(label))return;if(editReviewedAmount(ovEmpId,label,v))return renderOv();if(v===''){delete m.overrides[label];addLog('恢復自動計算',label,curYM(),ovEmpId);}else{m.overrides[label]=+v;addLog('手動修改',label+' → '+v,curYM(),ovEmpId);}save();
   const c=compute(emp(ovEmpId));$('ovSummary').innerHTML=`實發金額 <b style="color:var(--pos)">NT$ ${N(c.net)}</b>　·　尚未確認`;}
 function clearOv(){const m=mrec(ovEmpId);if(m.confirmed)return;m.overrides={};addLog('全部恢復自動計算','',curYM(),ovEmpId);save();renderOv();toast('已恢復自動計算');}
 function insuranceMonthEvidence(e,ym){
@@ -5088,7 +5103,7 @@ function setConfirm(id,on){const e=emp(id),ym=curYM();
 function confirmOv(){const m=mrec(ovEmpId);if(setConfirm(ovEmpId,!m.confirmed)!==false)closeOv();}
 function toggleConfirm(id){setConfirm(id,!state.months[curYM()]?.[id]?.confirmed);renderSlips();}
 function slipEdit(el){const eid=el.dataset.eid,lb=el.dataset.lb,v=String(el.value).replace(/[,\s]/g,'').trim(),m=mrec(eid);
-  if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb))return;if(v===''||isNaN(+v)){delete m.overrides[lb];addLog('恢復自動計算',lb,curYM(),eid);}else{m.overrides[lb]=(lb==='特休剩餘'?+v:Math.abs(+v));addLog('手動修改',lb+' → '+m.overrides[lb],curYM(),eid);}save();renderSlips();}
+  if(m.confirmed||[OT_PREPAID_LABEL,REST_LEAVE_WAGE_LABEL].includes(lb))return;if(editReviewedAmount(eid,lb,v)){renderSlips();return;}if(v===''||isNaN(+v)){delete m.overrides[lb];addLog('恢復自動計算',lb,curYM(),eid);}else{m.overrides[lb]=(lb==='特休剩餘'?+v:Math.abs(+v));addLog('手動修改',lb+' → '+m.overrides[lb],curYM(),eid);}save();renderSlips();}
 
 /* ===== 5. 特休總覽 ===== */
 function renderLeave(){
@@ -5418,23 +5433,45 @@ function editAnnualNegReview(eid,d){
 function setReview(eid,key,d){if(key==='annualNeg')return editAnnualNegReview(eid,d);const e=emp(eid),c=computeLive(e,curYM(),mrec(eid)),it=c.reviews.find(x=>x.key===key);if(!it)return;
   const m=mrec(eid);if(m.confirmed)return;
   if(key==='legacySickCap'&&(d!=='ok'||!confirm('已依原始假單、當時班表與核薪依據核對，與本月試算相符？這項確認不會更改舊薪資單。')))return;
+  if(it.adj)dropReviewOverride(m,key,eid);
   m.reviews=m.reviews||{};m.reviews[key]={d,v:it.sig,t:new Date().toISOString()};
   const optL=it.opts&&(it.opts.find(o=>o[0]===d)||[])[1];
   addLog(optL?'審核：'+optL:d==='ok'?'審核通過':'審核不採用',`${it.label}${it.amt?'（'+N(it.amt)+'）':''}：${it.detail}`,curYM(),eid);save();renderSlips();}
+// 主管改填本月實扣金額；0 等同不採用。與手動覆寫共用同一筆決定，避免兩個入口的金額不一致。
+const REVIEW_AMOUNT_LABELS={late:'遲到/早退扣薪',perfect:'全勤獎金'};
+function adjustableReview(eid,key){const e=emp(eid),m=e&&mrec(eid);return e&&!m.confirmed?computeLive(e,curYM(),m).reviews.find(x=>x.key===key&&x.adj):null;}
+function dropReviewOverride(m,key,eid){const lb=REVIEW_AMOUNT_LABELS[key];if(lb&&m.overrides?.[lb]!=null&&m.overrides[lb]!==''){delete m.overrides[lb];addLog('恢復自動計算',lb+'（改由審核金額決定）',curYM(),eid);}}
+function setReviewAmount(eid,key,raw){
+  const it=adjustableReview(eid,key),text=String(raw??'').replace(/[,\s]/g,''),amt=Number(text);
+  if(!it)return false;
+  if(!/^\d+$/.test(text)||amt>it.amt){toast('「'+it.label+'」請填 0 到 '+N(it.amt)+' 的整數'+(amt>it.amt?'，不能超過計算金額':'')+'。');return false;}
+  const m=mrec(eid),from=it.set??(it.st==='no'?0:it.amt);dropReviewOverride(m,key,eid);
+  m.reviews=m.reviews||{};m.reviews[key]={d:amt?'amt':'no',...(amt?{amt}:{}),v:it.sig,t:new Date().toISOString()};
+  addLog('審核調整金額',`${it.label}：${N(from)} → ${N(amt)} 元（計算 ${N(it.amt)} 元）；${it.detail}`,curYM(),eid);save();renderSlips();return true;}
+// 薪資單欄位與「最後確認／修改」改到這兩項時，轉成同一筆審核；沒有對應審核則回傳 false，照原覆寫流程。
+function editReviewedAmount(eid,label,v){
+  const key=Object.keys(REVIEW_AMOUNT_LABELS).find(k=>REVIEW_AMOUNT_LABELS[k]===label),it=key&&adjustableReview(eid,key);
+  if(!it)return false;
+  const text=String(v).replace(/[,\s]/g,'');
+  if(text===''){const m=mrec(eid);dropReviewOverride(m,key,eid);if(m.reviews?.[key]){delete m.reviews[key];addLog('恢復自動計算',it.label+'，待重新審核',curYM(),eid);}save();}
+  else if(key==='late')setReviewAmount(eid,key,text.replace(/^-/,''));
+  else{const m=mrec(eid),c=computeLive(emp(eid),curYM(),{...m,overrides:{...m.overrides,[label]:''}});
+    setReviewAmount(eid,key,String(val(c.earnings,label)+(it.set??(it.st==='no'?0:it.amt))-Number(text)));}
+  return true;}
 function approveAll(eid){const e=emp(eid),m=mrec(eid);if(m.confirmed)return;const c=computeLive(e,curYM(),m);m.reviews=m.reviews||{};let n=0;
   c.reviews.filter(x=>x.st==='pending'&&!x.opts&&!x.ack).forEach(it=>{m.reviews[it.key]={d:'ok',v:it.sig,t:new Date().toISOString()};n++;addLog('審核通過',`${it.label}${it.amt?'（'+N(it.amt)+'）':''}：${it.detail}`,curYM(),eid);});
   save();renderSlips();const left=c.reviews.filter(x=>x.st==='pending'&&(x.opts||x.ack)).length;toast('已通過 '+n+' 項'+(left?'；剩餘項目需個別確認':''));}
 function reviewBlock(e,c){const blocked=otAdvanceBlock(e,c)+schoolPayBlock(e,c)+deferredBasisBlock(e,c)+pensionBasisBlock(e,c)+calendarReviewBlock(e,c);if(!c.reviews||!c.reviews.length)return blocked;const lock=c.locked;
-  const legacyLayout=c.reviews.some(it=>it.key==='legacySickCap');
+  const legacyLayout=c.reviews.some(it=>it.key==='legacySickCap'||it.adj);
   const rows=c.reviews.map(it=>{const oL=it.opts&&(it.opts.find(o=>o[0]===it.st)||[])[1];
-    const badge=oL?`<span class="pill ok">${esc(oL)}</span>`:it.st==='ok'?'<span class="pill ok">已通過</span>':it.st==='no'?'<span class="pill warn">不採用</span>':'<span class="pill gold">待審核</span>';
+    const badge=oL?`<span class="pill ok">${esc(oL)}</span>`:it.st==='ok'?'<span class="pill ok">已通過</span>':it.st==='no'?'<span class="pill warn">不採用</span>':it.set!=null?'<span class="pill ok">已核定</span>':'<span class="pill gold">待審核</span>';
     const btn=lock?'':it.opts?it.opts.map(([k,t])=>`<button class="btn ${it.st===k?'primary':'ghost'} tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="${esc(k)}">${esc(t)}</button>`).join(''):(it.ack?`<button class="btn ghost tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="ok">確認無誤</button>`
-      :`<button class="btn ghost tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="ok">✓ 通過</button><button class="btn danger tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="no">✕ 不採用</button>`);
-    return `<tr role="row"><td role="cell">${badge}</td><td role="cell"><b>${esc(it.label)}</b><br><span style="color:var(--muted)">${esc(it.detail)}</span></td><td role="cell" class="num">${it.amt?N(it.amt):''}</td><td role="cell" class="rv-actions">${btn}</td></tr>`;}).join('');
+      :`<button class="btn ghost tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="ok">✓ 通過</button><button class="btn danger tiny" data-pact="setReview" data-eid="${esc(e.id)}" data-key="${esc(it.key)}" data-dec="no">✕ 不採用</button>${it.adj?`<div class="rv-adj"><label>改扣 <input type="number" min="0" max="${it.amt}" step="1" inputmode="numeric" value="${it.set??''}" placeholder="${it.amt}" data-rv-amt data-eid="${esc(e.id)}" data-key="${esc(it.key)}" aria-label="${esc(it.label)}改扣金額"> 元</label><button class="btn ghost tiny" data-pact="setReviewAmount">套用</button></div>`:''}`);
+    return `<tr role="row"><td role="cell">${badge}</td><td role="cell"><b>${esc(it.label)}</b><br><span style="color:var(--muted)">${esc(it.detail)}</span></td><td role="cell" class="num">${it.set!=null?N(it.set)+'<br><span style="color:var(--muted);font-size:11px">計算 '+N(it.amt)+'</span>':it.amt?N(it.amt):''}</td><td role="cell" class="rv-actions">${btn}</td></tr>`;}).join('');
   return blocked+`<div class="slip-review no-print"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>系統自動計算／更正項目</b>
     ${c.pendingReviews?`<span class="pill gold">${c.pendingReviews} 項待審核</span>`:'<span class="pill ok">已全部審核</span>'}<span style="flex:1"></span>
     ${!lock&&c.pendingReviews?`<button class="btn ghost tiny" data-pact="approveAll" data-eid="${esc(e.id)}">全部通過</button>`:''}</div>
-    <table role="table" class="rv-tbl${legacyLayout?' rv-tbl--legacy-cap':''}"><tbody role="rowgroup">${rows}</tbody></table><div style="font-size:11.5px;color:var(--muted);margin-top:4px">「不採用」會改回未自動處理的金額；資料變動使金額改變時需重新審核。全部審核後才能確認薪資單。</div></div>`;}
+    <table role="table" class="rv-tbl${legacyLayout?' rv-tbl--legacy-cap':''}"><tbody role="rowgroup">${rows}</tbody></table><div style="font-size:11.5px;color:var(--muted);margin-top:4px">「不採用」會改回未自動處理的金額；資料變動使金額改變時需重新審核。全部審核後才能確認薪資單。${!lock&&c.reviews.some(it=>it.adj)?'「改扣」可填 0 到計算金額的整數，填好按「套用」就算審核。全勤照發的部分會計入時薪，請先決定全勤，再決定遲到扣薪。':''}</div></div>`;}
 
 /* ===== 6. 薪資紀錄 ===== */
 function renderHistory(){
@@ -5602,7 +5639,7 @@ function historicalSlip(x){
   const savedLeave=(Array.isArray(s.slipAttendance?.leave)?s.slipAttendance.leave:[]).filter(Boolean).map(q=>[q.date,Object.hasOwn(DST,q.type)?DST[q.type]:q.type,q.full?'1 天':Number.isFinite(q.h)?ldDurationText(q.h):'']);
   // 核對項目顯示當時存下的中文名稱與決定；舊資料缺名稱時不顯示內部代號。
   const saved=new Map((Array.isArray(s.reviews)?s.reviews:[]).filter(q=>q&&typeof q.key==='string').map(q=>[q.key,q]));
-  const decision=(q,d)=>{const opt=Array.isArray(q?.opts)?q.opts.find(o=>Array.isArray(o)&&o[0]===d):null;return opt?String(opt[1]):d==='ok'?'已通過':d==='no'?'不採用':'已處理';};
+  const decision=(q,d)=>{const opt=Array.isArray(q?.opts)?q.opts.find(o=>Array.isArray(o)&&o[0]===d):null;return opt?String(opt[1]):d==='ok'?'已通過':d==='no'?'不採用':d==='amt'&&Number.isFinite(q?.set)?'核定 '+N(q.set)+' 元（計算 '+N(q.amt)+' 元）':'已處理';};
   const reviews=Object.entries(r.reviews||{}).map(([code,q])=>[typeof saved.get(code)?.label==='string'&&saved.get(code).label?saved.get(code).label:'系統核算項目',decision(saved.get(code),q?.d)]);
   const all=(Array.isArray(s.earnings)?s.earnings:[]).filter(Array.isArray).map(q=>['應發',q[0],q[1]])
     .concat((Array.isArray(s.deducts)?s.deducts:[]).filter(Array.isArray).map(q=>['應扣',q[0],q[1]]));
@@ -7106,12 +7143,17 @@ if(typeof document==='object'&&typeof document.addEventListener==='function'){
       case 'openOv': openOv(el.dataset.eid); break;
       case 'toggleConfirm': toggleConfirm(el.dataset.eid); break;
       case 'setReview': setReview(el.dataset.eid,el.dataset.key,el.dataset.dec); break;
+      case 'setReviewAmount': {const box=el.parentElement.querySelector('[data-rv-amt]');setReviewAmount(box.dataset.eid,box.dataset.key,box.value);break;}
       case 'approveAll': approveAll(el.dataset.eid); break;
     }
   });
   document.addEventListener('change',ev=>{
     const el=ev.target.closest?.('[data-ov-label]');
     if(el)setOv(el.dataset.ovLabel,el.value);
+  });
+  document.addEventListener('keydown',ev=>{
+    const el=ev.key==='Enter'&&ev.target.closest?.('[data-rv-amt]');
+    if(el){ev.preventDefault();setReviewAmount(el.dataset.eid,el.dataset.key,el.value);}
   });
   document.addEventListener('input',ev=>{
     const el=ev.target.closest?.('[data-pinp="setAtt"]');

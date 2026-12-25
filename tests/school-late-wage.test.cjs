@@ -58,6 +58,19 @@ for(const mode of ['academic','standard'])cases.push(
  [mode+'：通過扣薪後才恢復全勤，金額變動要重審','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"late","ok");setReview(x.e.id,"perfect","no");return x.calc().reviews.find(z=>z.key==="late").st','pending'],
  [mode+'：決定後遲到分鐘有變，兩項都重審','const x=setup([10,8],{mode:"'+mode+'"});setReview(x.e.id,"late","no");setReview(x.e.id,"perfect","no");x.r.lateEvents[0].late=11;const c=x.calc();return ["perfect","late"].map(k=>c.reviews.find(z=>z.key===k).st)',['pending','pending']],
  [mode+'：恢復全勤不影響病假比例扣減；舊月份不新增審核','const x=setup([10,8],{mode:"'+mode+'"});x.r.att.sick=8;setReview(x.e.id,"perfect","no");const old=setup([10,8],{mode:"'+mode+'",ym:"2026-11"}).calc();return [at(x.calc(),"全勤獎金"),old.reviews.some(z=>["perfect","late"].includes(z.key))]',[967,false]]);
+// 主管改填金額
+run(`const row=(x,k)=>x.calc().reviews.find(z=>z.key===k);
+const paid=x=>money(x.calc());let lastToast='';toast=s=>{lastToast=s;};`);
+for(const mode of ['academic','standard']){const S=l=>`const x=setup(${l},{mode:"${mode}"}),id=x.e.id;`;cases.push(
+ [mode+'：127 分鐘扣一部分：計算 308 改扣 200，算已審核並寫入紀錄',S('[60,60,7]')+'const before=row(x,"late").amt,ok=setReviewAmount(id,"late","200"),q=row(x,"late");return [before,ok,q.st,q.set,q.amt,paid(x),/扣薪 -200（主管核定）/.test(lateSlipNotes(x.calc()).join())]',[308,true,'amt',200,308,[0,200,34800],true]],
+ [mode+'：18 分鐘填 0 等同不扣',S('[10,8]')+'setReviewAmount(id,"late","0");setReviewAmount(id,"perfect","0");return [paid(x),row(x,"late").st,row(x,"perfect").st]',[[1000,0,36000],'no','no']],
+ [mode+'：超過計算金額、負數、小數、空白都拒絕，原決定不變',S('[60,60,7]')+'setReviewAmount(id,"late","200");const r=["309","-1","1.5","","abc"].map(v=>setReviewAmount(id,"late",v));return [r,paid(x),setReviewAmount(id,"perfect","1001"),setReviewAmount(id,"late","308"),row(x,"late").set]',[[false,false,false,false,false],[0,200,34800],false,true,308]],
+ [mode+'：全勤也可只扣一部分；改變時薪後已填的扣薪不被覆蓋',S('[60,60,7]')+'setReviewAmount(id,"late","200");setReviewAmount(id,"perfect","400");const c=x.calc(),q=row(x,"late");return [money(c),q.st,q.set,q.amt,c.hr,c.perfectNote,/全勤扣 400，扣薪 -200/.test(lateSlipNotes(c).join()),/全勤取消/.test(lateSlipNotes(c).join())]',[[600,200,35400],'amt',200,313,35600/240,'主管核定全勤扣 400',true,false]],
+ [mode+'：全勤改回全扣使上限變低，已填金額超過上限就重審，不自行改小',S('[60,60,7]')+'setReview(id,"perfect","no");setReviewAmount(id,"late","317");setReview(id,"perfect","ok");const q=row(x,"late");return [q.st,q.amt,q.set??null,/原核定 317 元超過/.test(q.detail),setConfirm(id,true)]',['pending',308,null,true,false]],
+ [mode+'：填過金額後改按通過，一次就生效',S('[60,60,7]')+'setReviewAmount(id,"late","200");setReview(id,"perfect","no");setReview(id,"late","ok");return [row(x,"late").st,paid(x)]',['ok',[1000,317,35683]]],
+ [mode+'：填過金額後分鐘或底薪改變須重審',S('[60,60,7]')+'setReviewAmount(id,"late","200");setReviewAmount(id,"perfect","400");x.e.base=36000;const a=row(x,"late").st;x.e.base=35000;const b=row(x,"late").st;x.r.lateEvents[2].late=8;return [a,b,row(x,"late").st,row(x,"perfect").st]',['pending','amt','pending','pending']],
+ [mode+'：薪資單欄位改金額＝同一筆核定，不留下會擋確認的覆寫',S('[60,60,7]')+'x.r.overrides["遲到/早退扣薪"]=50;slipEdit({dataset:{eid:id,lb:"遲到/早退扣薪"},value:"200"});ovEmpId=id;setOv("全勤獎金","600");const q=[row(x,"late").set,row(x,"perfect").set,x.r.overrides,paid(x)];slipEdit({dataset:{eid:id,lb:"遲到/早退扣薪"},value:""});return [...q,row(x,"late").st]',[200,400,{},[600,200,35400],'pending']],
+ [mode+'：舊月份不能改填金額',`const x=setup([60,60,7],{mode:"${mode}",ym:"2026-11"});return [adjustableReview(x.e.id,"late")??null,money(x.calc())]`,[null,[0,0,35000]]]);}
 for(const [name,body,expected] of cases){assert.deepEqual(read(body),expected,name);console.log('PASS',name);}
 
 // 主管核定不扣薪走正式入口（須有自排特休保留設定）；被核定的分鐘不扣，全勤仍依實際出勤。
@@ -74,4 +87,6 @@ run(`setReview(w.e.id,'late','no');renderDet();`);
 assert.match(get('detSummary').innerHTML,/超過寬限，<b[^>]*>取消當月全勤<\/b>$/);
 run(`setReview(w.e.id,'perfect','no');renderDet();`);
 assert.match(get('detSummary').innerHTML,/主管核定不扣/);
-console.log(cases.length+4+' passed');
+// 歷史薪資單顯示核定金額
+assert.match(run(`w=setup([60,60,7]);setReviewAmount(w.e.id,'late','200');historicalSlip({name:'合成',record:{...w.r,snapshot:w.calc()}})`),/核定 200 元（計算 308 元）/);
+console.log(cases.length+5+' passed');
