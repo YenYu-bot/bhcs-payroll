@@ -39,16 +39,27 @@ function annual(state,year,archiveMonths=new Map()){
   return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id)).map(p=>({...p,...summary(p.months)}));
 }
 // Roll up the same local-or-archive rows used by each employee's annual report.
-function companyCost(state,year,report,onlyMonth=''){
+function companyCost(state,year,report,onlyMonth='',expectedByMonth=new Map()){
   if(!/^\d{4}$/.test(year)||onlyMonth&&(!monthKey(onlyMonth)||onlyMonth.slice(0,4)!==year))return null;
   const matches=ym=>monthKey(ym)&&ym.slice(0,4)===year&&(!onlyMonth||ym===onlyMonth);
   const rows=report.flatMap(p=>p.months.filter(m=>matches(m.ym)).map(m=>({...m,id:p.id})));
   const included=new Set(rows.map(m=>JSON.stringify([m.ym,m.id])));
-  const pending=new Map();
+  const pending=new Map(),expected=new Map();
+  const addPending=(ym,id)=>{
+    if(included.has(JSON.stringify([ym,id])))return;
+    if(!pending.has(ym))pending.set(ym,new Set());
+    pending.get(ym).add(id);
+  };
+  for(const [ym,ids] of expectedByMonth){
+    if(!matches(ym))continue;
+    const roster=new Set(ids);
+    expected.set(ym,roster);
+    for(const id of roster)addPending(ym,id);
+  }
   for(const [ym,month] of Object.entries(state.months||{})){
     if(!matches(ym))continue;
     for(const [id,r] of Object.entries(month||{})){
-      if(r&&typeof r==='object'&&!included.has(JSON.stringify([ym,id])))pending.set(ym,1+(pending.get(ym)||0));
+      if(r&&typeof r==='object')addPending(ym,id);
     }
   }
   const calc=(list,drafts)=>{
@@ -61,10 +72,22 @@ function companyCost(state,year,report,onlyMonth=''){
       actual:count('actual'),estimated:count('estimate'),missing:list.filter(m=>!m.premium).length,
       actualTotal:premiumSum('actual'),estimatedTotal:premiumSum('estimate')};
   };
-  const months=[...new Set([...rows.map(m=>m.ym),...pending.keys()])].sort().reverse();
+  const months=[...new Set([...rows.map(m=>m.ym),...pending.keys(),...expected.keys()])].sort().reverse();
+  // Count only the workbench roster in the coverage fraction. An imported archive
+  // may contain another employee whose cost belongs to the total but not its denominator.
+  const roster=(list,keys)=>{
+    const known=keys.filter(ym=>expected.has(ym));
+    const expectedCount=known.reduce((n,ym)=>n+expected.get(ym).size,0);
+    const confirmedExpected=list.filter(m=>expected.get(m.ym)?.has(m.id)).length;
+    const outsideRoster=list.filter(m=>expected.has(m.ym)&&!expected.get(m.ym).has(m.id)).length;
+    const unknownRoster=list.filter(m=>!expected.has(m.ym)).length;
+    return {rosterKnown:keys.length>0&&keys.length===known.length,rosterMonths:known.length,expectedCount,confirmedExpected,outsideRoster,unknownRoster};
+  };
   const next=rows.filter(m=>m.source==='帳冊'&&m.premium?.kind!=='actual')
     .sort((a,b)=>Number(!!a.premium)-Number(!!b.premium)||b.ym.localeCompare(a.ym))[0];
-  return {...calc(rows,[...pending.values()].reduce((a,b)=>a+b,0)),months:months.map(ym=>({ym,...calc(rows.filter(m=>m.ym===ym),pending.get(ym)||0)})),
+  return {...calc(rows,[...pending.values()].reduce((a,ids)=>a+ids.size,0)),...roster(rows,months),
+    months:months.map(ym=>{const list=rows.filter(m=>m.ym===ym);return {ym,...calc(list,pending.get(ym)?.size||0),...roster(list,[ym])};}),
+    pendingMonth:months.find(ym=>expected.has(ym)&&[...expected.get(ym)].some(id=>!included.has(JSON.stringify([ym,id]))))||null,
     coverage:new Set(rows.map(m=>m.ym)).size,archive:rows.filter(m=>m.source==='雲端封存').length,
     next:next?{id:next.id,ym:next.ym}:null};
 }

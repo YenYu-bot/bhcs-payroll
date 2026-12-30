@@ -129,7 +129,7 @@ def check(b,url,width):
     expect(p.locator('#premiumGradeSource')).to_contain_text('員工設定')
     expect(p.locator('#premiumBasisChecked')).not_to_be_checked()
     p.evaluate("""() => {
-      state.employees.push({id:'second',name:'合成乙',hire:'2025-12-01',payType:'monthly',base:10000,sched:defaultSched()});
+      state.employees.push({id:'second',name:'合成乙',hire:'2025-12-01',leave:'2026-06-30',payType:'monthly',base:10000,sched:defaultSched()});
       state.months['2026-06'].second={confirmed:true,snapshot:{gross:10000,totalDed:200,net:9800,pensionEr:600}};
       renderHistoryLookup();
     }""")
