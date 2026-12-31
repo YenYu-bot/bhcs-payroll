@@ -47,6 +47,13 @@ selected.set('2026-11',[...archB,...archC]);
 const both=H.companyCost(coveredState,'2026',H.annual(coveredState,'2026',selected),'2026-11',known);
 assert.deepEqual([both.cost,both.count,both.drafts,both.status,both.expectedCount,both.confirmedExpected,both.outsideRoster,both.pendingMonth],
   [95374,3,0,'actual',2,2,1,null]);
+// The report's denominator reflects the workbench roster, not mutable historical
+// archive cost. Removing B from the current workbench roster preserves both archives.
+const priorArchive=JSON.stringify([...selected]);
+const departed=H.companyCost(coveredState,'2026',H.annual(coveredState,'2026',selected),'2026-11',new Map([['2026-11',['a']]]));
+assert.deepEqual([departed.cost,departed.count,departed.drafts,departed.expectedCount,departed.confirmedExpected,departed.outsideRoster,departed.pendingMonth],
+  [95374,3,0,1,1,2,null]);
+assert.equal(JSON.stringify([...selected]),priorArchive);
 assert.equal(JSON.stringify(coveredState),immutable);
 const archiveOnly=H.companyCost({},'2026',H.annual({},'2026',selected),'2026-11');
 assert.deepEqual([archiveOnly.rosterKnown,archiveOnly.expectedCount,archiveOnly.confirmedExpected,archiveOnly.outsideRoster,archiveOnly.unknownRoster],

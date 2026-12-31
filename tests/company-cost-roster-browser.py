@@ -54,6 +54,23 @@ def test(browser,url,width):
     expect(host).to_contain_text('名單外 1 筆')
     expect(host).to_contain_text('95,374 元')
     expect(host.locator('[data-company-payroll]')).to_have_count(0)
+    # Inclusive employment boundary: B leaves November 1, then move only that
+    # departure to October 31. Historical costs and approved snapshots must stay.
+    p.evaluate("()=>{emp('b').leave='2026-11-01';renderHistoryLookup();}")
+    expect(host).to_contain_text('已確認 2／2 人')
+    expect(host).to_contain_text('名單外 1 筆')
+    expect(host).to_contain_text('95,374 元')
+    before=p.evaluate("()=>JSON.stringify([state.months,[...historyAnnualArchives]])")
+    p.evaluate("()=>{emp('b').leave='2026-10-31';renderHistoryLookup();}")
+    expect(host).to_contain_text('已確認 1／1 人')
+    expect(host).to_contain_text('名單外 2 筆')
+    expect(host).to_contain_text('95,374 元')
+    expect(host.locator('[data-company-payroll]')).to_have_count(0)
+    assert p.evaluate("()=>JSON.stringify([state.months,[...historyAnnualArchives]])")==before
+    assert p.evaluate("state.months['2026-11'].b===undefined")
+    # Restore the original synthetic roster for the existing annual checks.
+    p.evaluate("()=>{delete emp('b').leave;renderHistoryLookup();}")
+    expect(host).to_contain_text('已確認 2／2 人')
     p.locator('#payCompanyMonth').select_option('2026-10')
     expect(host).to_contain_text('名單完整性未核對')
     expect(host).to_contain_text('已載入人事成本')
@@ -68,7 +85,7 @@ def test(browser,url,width):
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert not errors,errors
     c.close()
-    print(f'PASS {width}px: uncreated monthly roster, separate archive-only costs, same scoped workbench, expected archive, annual partial coverage, draft-only year; no real data')
+    print(f'PASS {width}px: uncreated monthly roster, separate archive-only costs, same scoped workbench, expected archive, inclusive departure boundary, annual partial coverage, draft-only year; no real data')
 
 if __name__=='__main__':
     with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=Path(__file__).resolve().parents[1])) as server,sync_playwright() as pw:
