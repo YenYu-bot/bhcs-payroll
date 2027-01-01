@@ -75,5 +75,7 @@ assert.match(run("calendarMonthIssues(g,'2027-01',yr).join('；')"),/須逐月�
 run("recordCalendarReview(g,'2027-01',yr,'重新查核','測試','noneThisMonth',false);yr.lateEvents.push({date:holiday,late:30});setLateWaiver(g.id,holiday)");
 assert.equal(run("!!yr.absChoice[holiday]"),false);
 run("yr.lateEvents.pop();yr.absChoice[day]={type:'personal',hours:0.5}");
-assert.match(run("calendarMonthIssues(g,'2027-01',yr,true).join('；')"),/其他入口特休或缺勤來源尚未支援/);
+assert.match(run("calendarMonthIssues(g,'2027-01',yr,true).join('；')"),/缺勤分鐘已變更/,'2027 choices must match the exact recorded minutes');
+run("yr.absChoice[day]={type:'personal',hours:0.5,min:30}");
+assert.deepEqual(json("calendarMonthIssues(g,'2027-01',yr,true)"),[],'a matching dated absence choice is accepted in 2027');
 console.log('PASS supervisor-only wage waiver, attendance audit, normal leave isolation, edges 120/121, staleness and frozen payroll');
