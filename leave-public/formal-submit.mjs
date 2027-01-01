@@ -1,7 +1,7 @@
 function submitError(code,message){return Object.assign(Error(message),{code:'leave/'+code});}
 const unknown=()=>submitError('unknown-result','未能確認送出結果，請先查看申請進度，再決定是否重送。');
 
-export async function submitFormalLeave({endpoint,user,dates,type,start,end,bytes,http=fetch}){
+export async function submitFormalLeave({endpoint,user,dates,type,start,end,bytes,notes={},http=fetch}){
  const token=await user.getIdToken();
  let photo;
  if(bytes){
@@ -12,7 +12,7 @@ export async function submitFormalLeave({endpoint,user,dates,type,start,end,byte
  let response;
  try{response=await http(endpoint,{
   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-  body:JSON.stringify({dates,type,start,end,...(photo?{photo}:{})}),
+  body:JSON.stringify({dates,type,start,end,...Object.fromEntries(Object.entries(notes).filter(([,v])=>v)),...(photo?{photo}:{})}),
   credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)
  });}catch{throw unknown();}
  if(response.status===409)throw submitError('duplicate','這一天已有申請，請查看進度。');

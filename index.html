@@ -4585,15 +4585,15 @@ async function toggleLeavePortal(){
   toggle.setAttribute('aria-expanded','true');toggle.textContent='關閉主管審核';
   try{
     if(!document.getElementById('leavePortalCss')){
-      const css=document.createElement('link');css.id='leavePortalCss';css.rel='stylesheet';css.href='./leave-public/portal.css';document.head.append(css);
+      const css=document.createElement('link');css.id='leavePortalCss';css.rel='stylesheet';css.href='./leave-public/portal.css?v=leave-notes-1';document.head.append(css);
     }
-    const mod=await import('./leave-public/portal.mjs?v=leave-preapproval-2');
+    const mod=await import('./leave-public/portal.mjs?v=leave-notes-1');
     if(rev!==leavePortalRevision)return;
     const host=document.createElement('div');box.replaceChildren(host);
-    const stop=await mod.mountLeave(host,'manager',(request,id,confirmation)=>rev===leavePortalRevision?leavePortalApply(request,id,confirmation,true):{ok:false,error:'主管畫面已關閉，請重新核對。'},{
+    const stop=await mod.mountLeave(host,'manager',(request,id,confirmation)=>rev!==leavePortalRevision?{ok:false,error:'主管畫面已關閉，請重新核對。'}:leavePortalManual(request)?{ok:false,error:leavePortalManual(request)}:leavePortalApply(leavePortalPayRequest(request),id,confirmation,true),{
       month:curYM,
-      inspect:(request,id)=>rev===leavePortalRevision?leavePortalReconcile(request,id):{error:'主管畫面已關閉。'},
-      hasApplied:(request,id)=>rev===leavePortalRevision&&leavePortalHasApplied(request,id),
+      inspect:(request,id)=>rev===leavePortalRevision?leavePortalManual(request)?{error:leavePortalManual(request)}:leavePortalReconcile(leavePortalPayRequest(request),id):{error:'主管畫面已關閉。'},
+      hasApplied:(request,id)=>rev===leavePortalRevision&&leavePortalHasApplied(leavePortalPayRequest(request),id),
       onRecheck:run=>{if(rev===leavePortalRevision)leavePortalRecheck=run;},
       invalidate:()=>{if(rev===leavePortalRevision)invalidateLeaveCloseCheck();},
       check:(ym,readCounts)=>{if(rev!==leavePortalRevision)throw Error('主管入口已關閉，請重新開啟。');return runLeaveCloseCheck(ym,readCounts);}
@@ -4630,6 +4630,14 @@ function leavePortalPayrollTarget(req){
   if(matches.length!==1||state.employees.filter(x=>x.id===matches[0].id).length!==1)return fail('無法唯一對應薪資員工，請先核對工號。');
   return {employee:matches[0]};
 }
+// 產檢、陪產照給薪、不扣全勤，和婚喪公假同一個計薪項目；產假與育兒假要看年資和日曆，由主管人工登記。
+const LEAVE_PORTAL_PAY_TYPE={prenatal:'paidLeave',paternity:'paidLeave'};
+const LEAVE_PORTAL_MANUAL={
+  maternity:'產假依曆連續計算：任職滿 6 個月照給，請在出勤日曆選「婚喪公假」；未滿 6 個月減半，請人工核薪。完成後按「已人工處理」。',
+  parentalCare:'育兒假不給薪、不扣全勤，也不併入事假日數。請在出勤日曆選「照顧家人事假」（同樣不給薪、不扣全勤），並另外記下育兒假日數，完成後按「已人工處理」。'
+};
+function leavePortalPayRequest(req){return req&&Object.hasOwn(LEAVE_PORTAL_PAY_TYPE,req.type)?{...req,type:LEAVE_PORTAL_PAY_TYPE[req.type]}:req;}
+function leavePortalManual(req){return req&&Object.hasOwn(LEAVE_PORTAL_MANUAL,req.type)?LEAVE_PORTAL_MANUAL[req.type]:'';}
 // Read-only: only explicit, unchanged no-punch rows from a saved attendance import can be replaced.
 function leavePortalHasApplied(req,id){
   if(!req||req.status!=='applied'||req.scope!=='production'||typeof req.date!=='string'||req.date.slice(0,7)!==curYM()||!LEAVE_ST.includes(req.type)||!/^[A-Za-z0-9]{20}$/.test(id))return false;

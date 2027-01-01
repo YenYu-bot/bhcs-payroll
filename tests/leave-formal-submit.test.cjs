@@ -47,3 +47,27 @@ test('formal endpoint checks allowed origin, method and authentication before an
  assert.equal((await doRequest(make(),{origin})).code,401);
  assert.equal((await doRequest(make(),{origin,authorization:auth})).code,401);
 });
+
+test('2027 parental types and optional notes are validated; old pages still work',async()=>{
+ for(const type of ['prenatal','paternity','maternity','parentalCare'])assert.equal(parseSubmission({...sample,type}).type,type);
+ assert.equal('notes' in parseSubmission(sample),false,'a page without the new fields is unchanged');
+ assert.deepEqual(parseSubmission({...sample,reason:' 家裡有事 ',deputy:'合成代理',handover:'第一行\r\n第二行\u0007'}).notes,{reason:'家裡有事',deputy:'合成代理',handover:'第一行\n第二行'});
+ assert.equal('notes' in parseSubmission({...sample,type:'menstrual',reason:'不應保存'}),false);
+ for(const bad of [{reason:'x'.repeat(201)},{deputy:'x'.repeat(41)},{handover:'x'.repeat(401)},{reason:{}},{deputy:5}])assert.throws(()=>parseSubmission({...sample,...bad}),/invalid/);
+ const {submitFormalLeave}=await import('../leave-public/formal-submit.mjs');
+ let body;
+ await submitFormalLeave({...sample,endpoint:'https://demo.invalid',user:{getIdToken:async()=>'t'},notes:{reason:'事',deputy:'',handover:''},
+  http:async(_,o)=>{body=JSON.parse(o.body);return {status:201,json:async()=>({count:2})};}});
+ assert.deepEqual(body,{...sample,reason:'事'});
+});
+test('formal requests store notes with each day and never let a page set protected fields',async()=>{
+ const {createFormalRequests}=require('../leave-functions/formal-request.cjs');
+ const rows=[],uid='leave_'+'a'.repeat(20);
+ const member={active:true,role:'staff',formalPayroll:true,employeeId:uid,label:'合成甲',payrollMatch:'journalName',journalBindingVersion:1};
+ const col=name=>({doc:id=>({path:name+'/'+(id??'new'),collection:sub=>col(name+'/'+id+'/'+sub)}),where(){return this;},select(){return this;},name});
+ const tx={get:async ref=>ref.path?{data:()=>member}:{docs:[]},getAll:async()=>[],create:(ref,data)=>rows.push([ref.path,data]),set(){}};
+ const count=await createFormalRequests({collection:col,runTransaction:fn=>fn(tx)},{uid,journalBinding:1,journalUntil:2e12,firebase:{sign_in_provider:'custom'}},
+  {...sample,type:'paternity',reason:'陪產檢',deputy:'合成乙',status:'approved',employeeLabel:'別人'},()=>'now',()=>1e12);
+ assert.equal(count,2);
+ for(const [,d] of rows){assert.equal(d.status,'pending');assert.equal(d.employeeLabel,'合成甲');assert.equal(d.reason,'陪產檢');assert.equal(d.deputy,'合成乙');assert.equal('handover' in d,false);}
+});

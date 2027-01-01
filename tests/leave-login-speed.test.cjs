@@ -39,7 +39,7 @@ async function main(){
  });
  const stash={
  './config.mjs':{staffOrigin:'https://bhcs-leave.web.app',managerOrigin:'https://yenyu-bot.github.io',config:{apiKey:'public-web-key',projectId:'bhcs-leave'},journalConfig:{projectId:'bhcs-system'},journalExchangeUrl:'https://asia-east1-bhcs-leave.cloudfunctions.net/exchangeJournalLogin'},
- './formal-submit.mjs':{async submitFormalLeave(request){writes.push(request);}}, './request-dates.mjs':{datesBetween(start){return start?[start]:[];},elapsedMinutes(){},occupiedMessage(){}},
+ './formal-submit.mjs?v=leave-notes-1':{async submitFormalLeave(request){writes.push(request);}}, './request-dates.mjs':{datesBetween(start){return start?[start]:[];},elapsedMinutes(){},occupiedMessage(){}},
  'firebase-app.js':{getApps:()=>[],initializeApp:c=>c.projectId==='bhcs-leave'?app:journal},
  'firebase-auth.js':{
   getAuth:a=>a===app?leaveAuth:journalAuth,

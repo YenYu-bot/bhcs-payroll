@@ -2,7 +2,20 @@
 
 const {validDays,staffLease}=require('./occupancy.cjs');
 const closedStatuses=new Set(['applied','manual','rejected','withdrawn']);
-const types=new Set(['annual','sick','personal','family','carePersonal','paidLeave','menstrual','protectedSick']);
+const types=new Set(['annual','sick','personal','family','carePersonal','paidLeave','menstrual','protectedSick','prenatal','paternity','maternity','parentalCare']);
+const textLimits={reason:200,deputy:40,handover:400};
+// 選填說明：舊版頁面不會送這些欄位；控制字元去掉，只留換行。
+function notesOf(body){
+ const out={};
+ for(const [key,max] of Object.entries(textLimits)){
+  const raw=body?.[key];
+  if(raw==null||raw==='')continue;
+  if(typeof raw!=='string'||raw.length>max)throw new RequestRejected('invalid');
+  const text=raw.replace(/\r\n?/g,'\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,' ').trim();
+  if(text)out[key]=text;
+ }
+ return out;
+}
 const time=s=>typeof s==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s)?60*Number(s.slice(0,2))+Number(s.slice(3)):NaN;
 const maxJpeg=650000;
 class RequestRejected extends Error {
@@ -19,7 +32,10 @@ function parseSubmission(body){
   jpeg=Buffer.from(photo,'base64');
   if(jpeg.toString('base64')!==photo||jpeg.length<4||jpeg.length>maxJpeg||jpeg[0]!==255||jpeg[1]!==216||jpeg[2]!==255)throw new RequestRejected('invalid');
  }
- return {dates:[...dates].sort(),type,start,end,minutes,jpeg};
+ const notes=notesOf(body);
+ // 生理假不收事由，避免留下不必要的健康資料。
+ if(type==='menstrual')delete notes.reason;
+ return {dates:[...dates].sort(),type,start,end,minutes,jpeg,...(Object.keys(notes).length?{notes}:{})};
 }
 
 async function createFormalRequests(db,decoded,body,serverTimestamp,now=Date.now){
@@ -46,7 +62,7 @@ async function createFormalRequests(db,decoded,body,serverTimestamp,now=Date.now
   for(const [i,date] of submission.dates.entries()){
    const ref=requests.doc();
    tx.create(ref,{
-    owner:uid,employeeId,employeeLabel:label,date,type:submission.type,minutes:submission.minutes,start:submission.start,end:submission.end,
+    owner:uid,employeeId,employeeLabel:label,date,type:submission.type,minutes:submission.minutes,start:submission.start,end:submission.end,...(submission.notes??{}),
     status:'pending',proofRequired:false,scope:'production',proofOnline:member.formalProofOnline===true,...(match?{payrollMatch:match}:{}),createdAt:serverTimestamp()
    });
    if(submission.jpeg)tx.create(proof.doc(ref.id),{jpeg:submission.jpeg,createdAt:serverTimestamp()});

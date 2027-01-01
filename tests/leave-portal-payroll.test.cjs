@@ -22,6 +22,14 @@ r(`
   const one=()=>leaveDeskRaw('w','2026-12');
 `);
 (async()=>{
+ // 2027 產育假別：產檢、陪產當照給的公假帶入；產假與育兒假留給主管人工登記。
+ assert.equal(r("leavePortalPayRequest({...req,type:'prenatal'}).type"),'paidLeave');
+ assert.equal(r("leavePortalPayRequest({...req,type:'paternity'}).type"),'paidLeave');
+ assert.equal(r("leavePortalPayRequest(req)===req"),true);
+ assert.match(r("leavePortalManual({...req,type:'maternity'})"),/滿 6 個月照給/);
+ assert.match(r("leavePortalManual({...req,type:'parentalCare'})"),/不給薪、不扣全勤/);
+ assert.equal(r("leavePortalManual(req)"),'');
+ assert.equal((await r("leavePortalApply({...req,type:'maternity'},id)")).ok,false);
  assert.equal(r('restAnnualQuote(150,180,0,180).total'),650);
  assert.equal(r('restAnnualQuote(150,180,0,180).workedMin'),0);
  assert.equal(r('restAnnualQuote(150,180,60,120).annualPay'),450);
