@@ -456,6 +456,7 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
     <button class="step" data-v="leaveDesk"><span class="n">3</span>請假登記</button>
     <button class="step" data-v="slip"><span class="n">4</span>薪資核算與薪資單</button>
     <button class="step" data-v="leave"><span class="n">5</span>特休總覽</button>
+    <button class="step" data-v="hr">提醒、獎懲與補休</button>
     <button class="step" data-v="history"><span class="n">6</span>薪資紀錄</button>
   </div>
 </nav>
@@ -645,6 +646,12 @@ details.rules code{background:var(--wash);padding:1px 6px;border-radius:4px;font
 </section>
 
 <!-- 請假登記（內部管理） -->
+<section class="view" id="v-hr" aria-labelledby="hrTitle">
+  <h2 class="vh" id="hrTitle">提醒、獎懲與補休</h2>
+  <p class="vlead">月份跟隨上方計薪月份。提醒和獎懲只是紀錄，不會改薪資；加班選「補休」時，那幾小時的加班費要在薪資單核對後才會扣掉。</p>
+  <div id="hrBody"></div>
+</section>
+
 <section class="view" id="v-leaveDesk" aria-labelledby="ldTitle">
   <h2 class="vh" id="ldTitle">請假登記</h2>
   <p class="vlead">選員工、日期與假別，存入出勤紀錄，不用再到薪資頁重複輸入。月份跟隨上方計薪月份。建議先匯入當月打卡，再補登請假。</p>
@@ -1413,7 +1420,7 @@ $('stepNav').addEventListener('click',ev=>{const b=ev.target.closest('.step');if
   if(activeView()==='history'&&b.dataset.v!=='history'){clearArchiveCloudList();clearMonthArchivePreview();archiveBoxMessage('');clearHistoryDetails();}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+b.dataset.v).classList.add('on');if(b.dataset.v==='workbench'&&workbenchOrigin)workbenchRefocus();else renderActive();});
 function activeView(){const v=document.querySelector('.view.on');return v?v.id.slice(2):'workbench';}
-function renderActive(){const v=activeView();if(v==='workbench')renderWorkbench();if(v==='emp')renderEmp();if(v==='calendar')renderCalendarHub();if(v==='att')renderAtt();if(v==='leaveDesk')renderLeaveDesk();if(v==='slip')renderSlips();if(v==='leave'){renderLeave();renderQuick();}if(v==='history')renderHistory();}
+function renderActive(){const v=activeView();if(v==='workbench')renderWorkbench();if(v==='emp')renderEmp();if(v==='calendar')renderCalendarHub();if(v==='att')renderAtt();if(v==='leaveDesk')renderLeaveDesk();if(v==='hr')renderHr();if(v==='slip')renderSlips();if(v==='leave'){renderLeave();renderQuick();}if(v==='history')renderHistory();}
 
 /* ===== 月結工作台 ===== */
 let workbenchOrigin=null,workbenchModalOrigin=null;
@@ -1635,6 +1642,241 @@ function ldPreview(){
   $('ldMonthLock').hidden=!locked;
   return info;
 }
+/* ===== 提醒、獎懲與補休 ===== */
+// 全部存在 settings.hrBook，跟薪資一起加密與同步：
+// reminders[員工][月份]、ot[員工]['日期|類別']={no 申請單號, comp 補休分鐘}、uses 補休使用、records 獎懲。
+const HR_LATE_LIMIT=15;
+const HR_LEVELS=['嘉獎','小功','大功','申誡','小過','大過'],HR_PENALTY=new Set(['申誡','小過','大過']);
+const HR_METHODS=['當面簽收','通訊軟體','電子郵件','書面郵寄'];
+const HR_CLAUSES=['第 27 條第 1 款（嘉獎）','第 27 條第 2 款（小功）','第 27 條第 3 款（大功）','第 28 條第 1 款（申誡）','第 28 條第 2 款（小過）','第 28 條第 3 款（大過）','第 28 條第 4 款'];
+const HR_USES={leave:'休補休',late:'抵遲到早退',pay:'折發工資'};
+const hrDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&pd(s)!=null&&fd(pd(s))===s;
+function validHrBook(b){
+  const text=(v,n)=>typeof v==='string'&&v.length<=n,min=v=>Number.isSafeInteger(v)&&v>0&&v<=100000;
+  const maps=x=>x===undefined||isRecord(x)&&Object.values(x).every(isRecord),lists=x=>x===undefined||Array.isArray(x)&&x.every(isRecord);
+  if(!isRecord(b)||!maps(b.reminders)||!maps(b.ot)||!lists(b.uses)||!lists(b.records))return false;
+  return Object.values(b.reminders||{}).every(m=>Object.entries(m).every(([ym,x])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)&&isRecord(x)&&hrDay(x.date)&&text(x.method,20)&&Number.isFinite(x.min)))&&
+    Object.values(b.ot||{}).every(m=>Object.entries(m).every(([k,x])=>/^\d{4}-\d{2}-\d{2}\|(weekday|rest)$/.test(k)&&isRecord(x)&&text(x.no??'',40)&&(x.comp===undefined||min(x.comp))))&&
+    (b.uses||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&min(x.min)&&Object.hasOwn(HR_USES,x.kind))&&
+    (b.records||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&HR_LEVELS.includes(x.level)&&['clause','fact','evidence','statement','decision'].every(k=>text(x[k]??'',1000)));
+}
+function hrBook(write){
+  const b=state.settings?.hrBook;
+  if(!write)return {reminders:b?.reminders||{},ot:b?.ot||{},uses:b?.uses||[],records:b?.records||[]};
+  const next=state.settings.hrBook??={};next.reminders??={};next.ot??={};next.uses??=[];next.records??=[];return next;
+}
+const hrId=()=>b64(crypto.getRandomValues(new Uint8Array(12)));
+// 次月起 6 個月內，最遲加班當年度 12/31；先離職的以離職日為準。
+function compExpiry(date,leave){
+  const t=pd(date),d=new Date(t),six=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+7,0),end=Date.UTC(d.getUTCFullYear(),11,31),last=pd(leave);
+  return fd(Math.min(six,end,last!=null&&last>=t?last:Infinity));
+}
+// 每筆補休與已用分鐘。使用時先扣最早到期的；折發工資指定扣哪一筆。回傳 short>0 表示使用紀錄超過可用時數。
+function compLedger(e,book=hrBook()){
+  const rows=Object.entries(book.ot[e.id]||{}).filter(([,x])=>x.comp>0).map(([key,x])=>{const [date,type]=key.split('|');return {key,date,type,min:x.comp,no:x.no||'',expires:compExpiry(date,e.leave),left:x.comp};})
+    .sort((a,b)=>a.expires.localeCompare(b.expires)||a.date.localeCompare(b.date));
+  let short=0;
+  const mine=book.uses.filter(u=>u.emp===e.id);
+  for(const u of mine.filter(u=>u.kind==='pay')){const x=rows.find(x=>x.key===u.key);const n=Math.min(u.min,x?.left||0);if(x)x.left-=n;short+=u.min-n;}
+  for(const u of mine.filter(u=>u.kind!=='pay').sort((a,b)=>a.date.localeCompare(b.date))){
+    let need=u.min;
+    for(const x of rows){if(!need)break;if(x.left>0&&x.date<=u.date&&u.date<=x.expires){const n=Math.min(need,x.left);x.left-=n;need-=n;}}
+    short+=need;
+  }
+  return {rows,uses:mine,short};
+}
+function compLateMinutes(id){const m=new Map();for(const u of hrBook().uses)if(u.emp===id&&u.kind==='late')m.set(u.date,(m.get(u.date)||0)+u.min);return m;}
+// 本月選了補休的加班，按當日級距算出少發的加班費（補休時數取當日最後的時數）。
+function compOtCuts(e,ym,hr,r,A){
+  const book=hrBook().ot[e.id];if(!book)return [];
+  return otGrouped((r.otEvents||[]).concat(A.ot)).flatMap(x=>{
+    const date=normDate(x.date),min=book[date+'|'+x.type]?.comp;
+    if(!min||!date.startsWith(ym+'-'))return [];
+    const use=Math.min(min,Math.round(x.hours*60));
+    return [{key:date+'|'+x.type,date,type:x.type,min:use,value:otPayDay(x.type,x.hours,hr,false)-otPayDay(x.type,x.hours-use/60,hr,false)}];
+  });
+}
+function hrCalc(e,ym){const rec=peekRec(e.id,ym);return rec?.confirmed&&rec.snapshot?rec.snapshot:computeLive(datedSalary(e,ym),ym,rec?structuredClone(rec):blankRec());}
+// 一筆補休剩餘分鐘折發的工資：加班當月算出的少發金額，按剩餘比例。
+function compPayout(e,row){
+  const x=hrCalc(e,row.date.slice(0,7)).compOt?.find(x=>x.key===row.key);
+  return x&&x.min===row.min?Math.ceil(x.value*row.left/row.min-1e-9):null;
+}
+// 抵充後仍超過 15 分鐘才需要提醒
+function hrLateMinutes(c){const L=c.late||{};return Math.round(L.offsetDays>0?+L.remMin||0:+L.totalMin||0);}
+function hrPrevMonth(ym){const [y,m]=ym.split('-').map(Number);return m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0');}
+function hrSave(action,detail,ym,eid){addLog(action,detail,ym,eid);save();renderHr();}
+function hrEl(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
+function hrBtn(text,fn,cls='btn ghost sm'){const b=hrEl('button',text,cls);b.type='button';b.addEventListener('click',fn);return b;}
+function hrField(text,node){const d=hrEl('div',null,'f'),l=hrEl('label',text);node.setAttribute('aria-label',text);l.append(node);d.append(l);return d;}
+function hrInput(type,value='',max=0){const n=hrEl(type==='textarea'||type==='select'?type:'input');if(!['textarea','select'].includes(type))n.type=type;if(max)n.maxLength=max;if(type==='textarea')n.rows=2;n.value=value;return n;}
+function hrSelect(items,value=''){const n=hrInput('select');for(const x of items){const [v,t]=Array.isArray(x)?x:[x,x];n.add(new Option(t,v));}n.value=value;return n;}
+function hrTable(heads,rows,empty){
+  if(!rows.length)return hrEl('p',empty);
+  const wrap=hrEl('div',null,'tbl-wrap'),t=hrEl('table',null,'data'),h=t.createTHead().insertRow(),b=t.createTBody();
+  for(const x of heads)h.append(hrEl('th',x));
+  for(const row of rows){const tr=b.insertRow();for(const x of row){const td=tr.insertCell();td.append(...(Array.isArray(x)?x:[x??'']));}}
+  wrap.append(t);return wrap;
+}
+function hrCard(title,note){const d=hrEl('div',null,'card pad');d.style.marginBottom='14px';d.append(hrEl('h3',title));if(note)d.append(hrEl('p',note));return d;}
+// 另開隱藏頁框列印，不動到薪資單的列印流程
+function hrPrint(title,lines){
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.setAttribute('aria-hidden','true');document.body.append(f);
+  const d=f.contentDocument;d.title=title;
+  const css=d.createElement('style');css.textContent='body{font:14pt/1.9 serif;margin:20mm;color:#000}h1{font-size:18pt;text-align:center}p{margin:0 0 8pt;white-space:pre-wrap}.sign{margin-top:28pt}';d.head.append(css);
+  const h=d.createElement('h1');h.textContent=title;d.body.append(h);
+  for(const x of lines){const p=d.createElement('p');p.textContent=x;if(x.startsWith('簽收'))p.className='sign';d.body.append(p);}
+  f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000);
+}
+function hrReminderText(e,ym,c){
+  const late=(c.late?.detail||[]).map(x=>x.date+'：'+[x.late&&'遲到 '+x.late+' 分',x.early&&'早退 '+x.early+' 分'].filter(Boolean).join('、'));
+  return [e.name+' 您好：',Number(ym.slice(0,4))+' 年 '+Number(ym.slice(5))+' 月的遲到、早退合計 '+hrLateMinutes(c)+' 分鐘，超過 15 分鐘。明細如下：',late.join('\n')||'（明細請見薪資單）',
+    '依工作規則第 21 條，這張通知作為一次書面提醒。次月遲到、早退合計仍超過 15 分鐘時，依第 28 條第 1 款辦理；處理前會先請您說明。','如果紀錄有誤，或有請假、公務等原因，請告訴主任更正。'];
+}
+let hrRecordDraft=null;
+function renderHr(){
+  const body=$('hrBody');if(!body)return;
+  const ym=curYM(),book=hrBook(),today=payrollTaipeiToday();
+  const staff=state.employees.filter(e=>employment(e,ym).employed||Object.keys(book.ot[e.id]||{}).length||peekRec(e.id,ym));
+  const calc=new Map(staff.map(e=>{try{return [e.id,hrCalc(e,ym)];}catch{return [e.id,null];}}));
+  body.replaceChildren(hrLateCard(staff,calc,ym,book,today),hrOtCard(staff,calc,ym,book),hrCompCard(staff,ym,book,today),hrRecordCard(ym,book,today));
+}
+function hrLateCard(staff,calc,ym,book,today){
+  const card=hrCard('遲到提醒（'+ym+'）','抵充後遲到、早退合計仍超過 15 分鐘的人。列印或用通訊軟體傳給本人後，登記給本人的日期。'),prev=hrPrevMonth(ym),rows=[];
+  for(const e of staff){
+    const c=calc.get(e.id),min=c?hrLateMinutes(c):0,done=book.reminders[e.id]?.[ym],before=book.reminders[e.id]?.[prev];
+    if(min<=HR_LATE_LIMIT&&!done)continue;
+    const act=[],comp=compLedger(e,book).rows.filter(x=>x.expires>=ym+'-01').reduce((n,x)=>n+x.left,0);
+    if(done){
+      act.push(hrEl('span',done.date+' 已提醒（'+done.method+'，'+done.min+' 分鐘）'),hrBtn('取消登記',()=>{
+        if(!confirm('取消 '+e.name+' '+ym+' 的提醒登記？'))return;
+        delete hrBook(true).reminders[e.id][ym];hrSave('取消遲到提醒',done.date+' '+done.method,ym,e.id);}));
+    }else{
+      const date=hrInput('date',today),how=hrSelect(HR_METHODS,HR_METHODS[0]);date.setAttribute('aria-label',e.name+' 給本人的日期');how.setAttribute('aria-label',e.name+' 給本人的方式');
+      act.push(date,how,hrBtn('登記已給本人',()=>{
+        if(!hrDay(date.value)||date.value>today)return toast('請填給本人的日期，不能是未來的日期');
+        (hrBook(true).reminders[e.id]??={})[ym]={date:date.value,method:how.value,min,at:new Date().toISOString()};hrSave('登記遲到提醒',date.value+' '+how.value+'；'+min+' 分鐘',ym,e.id);},'btn primary sm'));
+    }
+    const text=()=>hrReminderText(e,ym,calc.get(e.id));
+    act.push(hrBtn('列印提醒單',()=>hrPrint('遲到早退書面提醒',[...text(),'簽收：　　　　　　　　　　日期：　　　年　　月　　日'])),hrBtn('複製文字',()=>navigator.clipboard.writeText(text().join('\n')).then(()=>toast('已複製'),()=>toast('無法複製，請改用列印'))));
+    const note=[c?.confirmed?'':'薪資還沒確認，分鐘數可能變動。',c?.late?.waivedMin?'另有主任核定免扣薪 '+c.late.waivedMin+' 分鐘。':'',comp&&!c?.confirmed?'有 '+comp+' 分鐘補休可以抵，要先抵補休再抵特休，在下方登記。':''].filter(Boolean).join('');
+    const last=before?[hrEl('span','上月已提醒（'+before.date+'）')]:['上月沒有提醒紀錄'];
+    if(before&&min>HR_LATE_LIMIT)last.push(hrEl('div','符合第 28 條第 1 款。要不要記申誡，由主任決定。'),hrBtn('帶入獎懲紀錄',()=>{
+      hrRecordDraft={emp:e.id,level:'申誡',clause:HR_CLAUSES[3],fact:prev+' 的提醒已於 '+before.date+' 給本人；'+ym+' 遲到、早退合計 '+min+' 分鐘。',evidence:prev+'、'+ym+' 出勤紀錄'};renderHr();$('hrRecordForm')?.scrollIntoView({behavior:'smooth'});}));
+    rows.push([e.name,[hrEl('b',min+' 分鐘'),hrEl('div',note)],last,act]);
+  }
+  card.append(hrTable(['員工','合計','上個月','處理'],rows,'這個月沒有人超過 15 分鐘。'));return card;
+}
+function hrOtCard(staff,calc,ym,book){
+  const card=hrCard('加班與申請單（'+ym+'）','依打卡和手動登記列出平日、休息日加班。填上加班申請單號；員工選擇並經主任同意時，可以改給補休（1 比 1）。國定假日與例假日出勤不在這裡處理。'),rows=[];
+  for(const e of staff){
+    const rec=peekRec(e.id,ym);if(!rec)continue;
+    let events=[];try{events=otGrouped((rec.otEvents||[]).concat(dayAgg(e,rec).ot)).filter(x=>['weekday','rest'].includes(x.type)&&normDate(x.date).startsWith(ym+'-'));}catch{continue;}
+    for(const x of events.sort((a,b)=>normDate(a.date).localeCompare(normDate(b.date)))){
+      const date=normDate(x.date),key=date+'|'+x.type,saved=book.ot[e.id]?.[key]||{},total=Math.round(x.hours*60);
+      const no=hrInput('text',saved.no||'',40),comp=hrInput('number',saved.comp||'');no.placeholder='申請單號或日期';comp.min=0;comp.max=total;comp.placeholder='0';comp.style.width='90px';
+      no.setAttribute('aria-label',e.name+' '+date+' 申請單號');comp.setAttribute('aria-label',e.name+' '+date+' 改給補休的分鐘');
+      const locked=!!rec.confirmed||isHourly(e);comp.disabled=locked;
+      const status=!saved.no?hrEl('span','沒有申請單','pill warn'):hrEl('span','已對照','pill ok');
+      rows.push([e.name,date,x.type==='rest'?'休息日':'平日',total+' 分鐘',[no,status],[comp,hrEl('div',rec.confirmed?'薪資已確認，不能改':isHourly(e)?'計時人員請人工處理':'')],hrBtn('儲存',()=>{
+        const min=comp.value===''?0:Number(comp.value),had=saved.comp||0;
+        if(!Number.isSafeInteger(min)||min<0||min>total)return toast('補休分鐘請填 0 到 '+total+' 的整數');
+        if(min!==had){
+          if(locked)return toast('這筆的補休不能在這裡修改');
+          if(min&&!confirm(e.name+' '+date+' 的 '+min+' 分鐘改給補休？\n請確認是員工自己選擇，並經主任同意。薪資單會多一項「加班改給補休」要核對。'))return;
+        }
+        const next=structuredClone(book),m=next.ot[e.id]??={};
+        m[key]={...(no.value.trim()?{no:no.value.trim()}:{}),...(min?{comp:min}:{}),at:new Date().toISOString()};
+        if(!no.value.trim()&&!min)delete m[key];
+        if(compLedger(e,next).short)return toast('這筆補休已經用掉一部分，不能改少');
+        hrBook(true).ot[e.id]=m;hrSave('登記加班處理',date+'；申請單 '+(no.value.trim()||'無')+'；補休 '+min+' 分鐘',ym,e.id);})]);
+    }
+  }
+  card.append(hrTable(['員工','日期','類別','時間','加班申請單','改給補休（分鐘）',''],rows,'這個月沒有平日或休息日加班。'));return card;
+}
+function hrCompCard(staff,ym,book,today){
+  const card=hrCard('補休帳','次月起 6 個月內、最遲當年 12 月 31 日休完。到期或離職沒休完，要按加班當日的標準折發工資。使用時先扣最早到期的。'),rows=[],people=[];
+  for(const e of state.employees){
+    const L=compLedger(e,book);if(!L.rows.length)continue;
+    people.push([e.id,e.name+'（剩 '+L.rows.filter(x=>x.expires>=today).reduce((n,x)=>n+x.left,0)+' 分鐘）']);
+    for(const x of L.rows){
+      const due=x.left>0&&x.expires<today,soon=x.left>0&&!due&&(pd(x.expires)-pd(today))/DAY<=31,act=[];
+      if(due||soon&&x.expires.slice(0,7)===ym){
+        const amount=compPayout(e,x),rec=peekRec(e.id,ym);
+        if(amount==null)act.push('加班月份的薪資還沒有核對補休金額，無法試算折發工資');
+        else if(rec?.confirmed)act.push('應折發 '+N(amount)+' 元；'+ym+' 薪資已確認，請切換到下一個計薪月份');
+        else act.push('應折發 '+N(amount)+' 元',hrBtn('加入 '+ym+' 薪資',()=>{
+          if(!confirm(e.name+' '+x.date+' 剩下的 '+x.left+' 分鐘補休，折發 '+N(amount)+' 元，加入 '+ym+' 的薪資？\n折發後，這幾分鐘不能再休。'))return;
+          const id=hrId();mrec(e.id,ym).items.push({name:'補休折發工資',type:'add',amount,compPay:id});
+          hrBook(true).uses.push({id,emp:e.id,date:x.expires,min:x.left,kind:'pay',key:x.key,ym,amount,at:new Date().toISOString()});hrSave('補休折發工資',x.date+' '+x.left+' 分鐘；'+amount+' 元',ym,e.id);},'btn primary sm'));
+      }
+      rows.push([e.name,x.date,x.min+' 分鐘',x.left+' 分鐘',[hrEl('span',x.expires,due?'pill warn':soon?'pill gold':'')],act.length?act:x.left?'':'已用完']);
+    }
+  }
+  card.append(hrTable(['員工','加班日','原有','剩下','到期日','折發'],rows,'目前沒有補休。在上方把加班改給補休，就會列在這裡。'));
+  if(people.length){
+    const form=hrEl('form',null,'leave-desk-form'),who=hrSelect([['','請選員工'],...people]),kind=hrSelect([['leave','休補休'],['late','抵遲到早退']],'leave'),date=hrInput('date',''),min=hrInput('number','');min.min=1;
+    const go=hrEl('button','登記使用','btn primary sm');go.type='submit';
+    form.append(hrEl('h4','登記使用補休'),hrField('員工',who),hrField('用途',kind),hrField('日期',date),hrField('分鐘',min),go,hrEl('p','休整天或部分時段補休，還要到出勤日曆把那一天改成「公司休假（照給）」或填實際時數，這裡只扣餘額。抵遲到早退會直接從當天的分鐘扣掉。','ld-note'));
+    form.addEventListener('submit',ev=>{
+      ev.preventDefault();const e=emp(who.value),m=Number(min.value),month=date.value.slice(0,7),rec=e&&peekRec(e.id,month);
+      if(!e||!hrDay(date.value)||!Number.isSafeInteger(m)||m<1)return toast('請選員工，並填日期和分鐘');
+      if(rec?.confirmed)return toast(month+' 薪資已確認，不能再登記');
+      if(kind.value==='late'){
+        const late=(rec?.lateEvents||[]).filter(x=>normDate(x.date)===date.value).reduce((n,x)=>n+(+x.late||0)+(+x.early||0),0)-(compLateMinutes(e.id).get(date.value)||0);
+        if(m>late)return toast(late>0?'那天只剩 '+late+' 分鐘可以抵':'那天沒有可以抵的遲到早退');
+      }
+      const next=structuredClone(book),use={id:hrId(),emp:e.id,date:date.value,min:m,kind:kind.value,at:new Date().toISOString()};next.uses.push(use);
+      if(compLedger(e,next).short)return toast('那一天可用的補休不夠，請看到期日和剩下的分鐘');
+      hrBook(true).uses.push(use);hrSave('登記使用補休',date.value+' '+HR_USES[kind.value]+' '+m+' 分鐘',month,e.id);
+    });
+    card.append(form);
+  }
+  const uses=[...book.uses].filter(u=>emp(u.emp)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(u=>{
+    const month=u.ym||u.date.slice(0,7),locked=!!peekRec(u.emp,month)?.confirmed;
+    return [emp(u.emp).name,u.date,HR_USES[u.kind],u.min+' 分鐘'+(u.amount!=null?'，'+N(u.amount)+' 元（'+u.ym+' 薪資）'+(peekRec(u.emp,u.ym)?.items?.some(x=>x.compPay===u.id)||peekRec(u.emp,u.ym)?.confirmed?'':'。薪資單上已經沒有這筆，請按取消後重新加入'):''),locked?'薪資已確認':hrBtn('取消',()=>{
+      if(!confirm('取消這筆使用紀錄？'))return;
+      const b=hrBook(true);b.uses=b.uses.filter(x=>x.id!==u.id);
+      if(u.kind==='pay'){const rec=mrec(u.emp,u.ym);rec.items=rec.items.filter(x=>x.compPay!==u.id);}
+      hrSave('取消補休使用',u.date+' '+HR_USES[u.kind]+' '+u.min+' 分鐘',month,u.emp);})];});
+  if(uses.length)card.append(hrEl('h4','使用紀錄'),hrTable(['員工','日期','用途','時間',''],uses,''));
+  return card;
+}
+function hrRecordCard(ym,book,today){
+  const card=hrCard('獎懲紀錄','懲處前要讓當事人說明，並有客觀證據；決定後以書面通知。懲處不扣薪（第 26 到 29 條）。紀錄不會刪除，記錯時用「撤銷」並寫原因。');
+  const d=hrRecordDraft||{},form=hrEl('form',null,'leave-desk-form');form.id='hrRecordForm';
+  const who=hrSelect([['','請選員工'],...state.employees.map(e=>[e.id,e.name])],d.emp||''),date=hrInput('date',d.date||today),level=hrSelect(HR_LEVELS,d.level||'申誡'),clause=hrInput('text',d.clause||'',200),fact=hrInput('textarea',d.fact||'',1000),evidence=hrInput('textarea',d.evidence||'',1000),statement=hrInput('textarea',d.statement||'',1000),decision=hrInput('textarea',d.decision||'',1000),notice=hrInput('date',d.noticeDate||'');
+  const list=hrEl('datalist');list.id='hrClauses';for(const x of HR_CLAUSES)list.append(new Option(x));clause.setAttribute('list','hrClauses');
+  const go=hrEl('button',d.id?'儲存修改':'新增紀錄','btn primary sm');go.type='submit';
+  const details=hrEl('details'),sum=hrEl('summary',d.id?'修改紀錄':'新增獎懲紀錄');details.open=!!hrRecordDraft;
+  form.append(hrField('員工',who),hrField('決定日期',date),hrField('種類',level),hrField('依據條款',clause),hrField('事實',fact),hrField('證據',evidence),hrField('當事人說明',statement),hrField('決定',decision),hrField('書面通知日（還沒通知可留空）',notice),list,go);
+  if(hrRecordDraft)form.append(hrBtn('取消',()=>{hrRecordDraft=null;renderHr();}));
+  form.addEventListener('submit',ev=>{
+    ev.preventDefault();const e=emp(who.value),penalty=HR_PENALTY.has(level.value);
+    if(!e||!hrDay(date.value)||!clause.value.trim()||!fact.value.trim())return toast('請填員工、日期、依據條款和事實');
+    if(penalty&&(!evidence.value.trim()||!statement.value.trim()))return toast('懲處要寫明證據和當事人說明；當事人不願說明時，寫明哪一天給過說明機會');
+    if(notice.value&&(!hrDay(notice.value)||notice.value<date.value))return toast('通知日不能早於決定日期');
+    const b=hrBook(true),row={id:d.id||hrId(),emp:e.id,date:date.value,level:level.value,clause:clause.value.trim(),fact:fact.value.trim(),evidence:evidence.value.trim(),statement:statement.value.trim(),decision:decision.value.trim(),noticeDate:notice.value,at:new Date().toISOString()};
+    if(d.id)b.records=b.records.map(x=>x.id===d.id?{...row,history:[...(x.history||[]),Object.fromEntries(Object.entries(x).filter(([k])=>k!=='history'))]}:x);else b.records.push(row);
+    hrRecordDraft=null;hrSave(d.id?'修改獎懲紀錄':'新增獎懲紀錄',row.date+' '+row.level+'；'+row.clause,row.date.slice(0,7),e.id);
+  });
+  details.append(sum,form);card.append(details);
+  const year=ym.slice(0,4),tally=state.employees.flatMap(e=>{
+    const mine=book.records.filter(x=>x.emp===e.id&&!x.voided&&x.date.startsWith(year+'-'));if(!mine.length)return [];
+    const months=new Map();for(const x of mine)if(x.level==='申誡')months.set(x.date.slice(0,7),(months.get(x.date.slice(0,7))||0)+1);
+    const three=[...months].filter(([,n])=>n>=3).map(([m])=>m);
+    return [e.name+'：'+HR_LEVELS.map(l=>[l,mine.filter(x=>x.level===l).length]).filter(([,n])=>n).map(([l,n])=>l+' '+n).join('、')+(three.length?'（'+three.join('、')+' 申誡滿 3 次，符合第 28 條第 2 款）':'')];});
+  if(tally.length)card.append(hrEl('p',year+' 年累計　'+tally.join('；')));
+  const rows=[...book.records].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{
+    const name=emp(x.emp)?.name||'（已移除的員工）',act=[];
+    if(x.voided)act.push('已撤銷：'+x.voided.reason);
+    else act.push(hrEl('span',x.noticeDate?x.noticeDate+' 已通知':'還沒登記書面通知',x.noticeDate?'pill ok':'pill warn'),hrBtn('列印通知',()=>hrPrint('獎懲通知',[name+' 您好：','種類：'+x.level,'依據：'+x.clause,'事實：'+x.fact,...(x.evidence?['證據：'+x.evidence]:[]),...(x.statement?['您的說明：'+x.statement]:[]),...(x.decision?['決定：'+x.decision]:[]),'決定日期：'+x.date,...(HR_PENALTY.has(x.level)?['懲處不扣減工資。']:[]),'簽收：　　　　　　　　　　日期：　　　年　　月　　日'])),
+      hrBtn('修改',()=>{hrRecordDraft={...x};renderHr();$('hrRecordForm')?.scrollIntoView({behavior:'smooth'});}),hrBtn('撤銷',()=>{const why=prompt('撤銷原因：');if(!why?.trim())return;
+        const b=hrBook(true);b.records=b.records.map(y=>y.id===x.id?{...y,voided:{reason:why.trim().slice(0,400),at:new Date().toISOString()}}:y);hrSave('撤銷獎懲紀錄',x.date+' '+x.level+'；'+why.trim(),x.date.slice(0,7),x.emp);}));
+    return [x.date,name,x.level,[hrEl('div',x.clause),hrEl('div',x.fact)],act];});
+  card.append(hrTable(['日期','員工','種類','依據與事實','處理'],rows,'還沒有獎懲紀錄。'));return card;
+}
+
 function renderLeaveDesk(){
   const sel=$('ldEmployee'),last=sel.value,ym=curYM(),date=$('ldDate');
   sel.replaceChildren(new Option(state.employees.length?'請選員工':'尚未建立員工',''));
@@ -2307,6 +2549,12 @@ function lateRaw(e,r){const grace=(e.lateGrace!=null&&e.lateGrace!=='')?+e.lateG
   if(!r.confirmed)for(const ev of r.lateEvents||[])if(annualReserveDays(e,String(ev.date||'').slice(0,7))&&!AC[ev.date])pending.add(ev.date);
   // 只抵一部分時，扣掉已抵的分鐘，其餘仍是遲到早退。
   const left=new Map(Object.entries(AC).filter(([,x])=>absPartialAnnual(x)).map(([date,x])=>[date,x.min]));
+  // 補休抵充遲到早退：只扣登記的分鐘，和特休抵充分開；整筆已有其他處理的日期不重複抵。
+  for(const [date,min] of compLateMinutes(e.id)){
+    if(AC[date]&&AC[date].type!=='late'&&!left.has(date))continue;
+    left.set(date,(left.get(date)||0)+min);
+    if((r.lateEvents||[]).filter(ev=>ev.date===date).reduce((n,ev)=>n+(+ev.late||0)+(+ev.early||0),0)<=min)pending.delete(date);
+  }
   const detail=r.lateEvents.filter(ev=>!(AC[ev.date]&&AC[ev.date].type!=='late'&&!left.has(ev.date))&&!TY.has(ev.date)&&!pending.has(ev.date)).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(ev=>{
     let late=+ev.late||0,early=+ev.early||0,off=left.get(ev.date)||0;
     if(off>0){const a=Math.min(off,late),b=Math.min(off-a,early);late-=a;early-=b;left.set(ev.date,off-a-b);}
@@ -3144,6 +3392,18 @@ function computeLive(e,ym,r,budgetEvidence=null){
     if(legal>fixed){const st=decide('otTopUp','定額加班費補足差額',`依法計算 ${N(legal)}，定額 ${N(fixed)}`,legal-fixed);otPay=st==='no'?fixed:legal;
       otNote=st==='no'?`依法計算 ${N(legal)} 高於定額 ${N(fixed)}，差額 ${N(legal-fixed)} 審核不採用`:`依法計算 ${N(legal)} 高於定額 ${N(fixed)}，補足差額 ${N(legal-fixed)}`;}
     else{otPay=fixed;otNote=`定額 ${N(fixed)}；依法計算 ${N(legal)}，定額未低於法定`;}}
+  // 加班改給補休：按當天級距扣掉改給補休的時數，主管核對後才能確認薪資。
+  const compOt=compOtCuts(e,ym,hr,r,A);let compOtBlock='';
+  if(compOt.length){
+    const cut=Math.min(otPay,Math.round(compOt.reduce((n,x)=>n+x.value,0))),names=compOt.map(x=>x.date+' '+D2(x.min/60)+'h').join('、');
+    if(hrly||schoolOT||fixed>0)compOtBlock='本月是計時或定額加班費，補休時數要人工核對：請到「提醒、獎懲與補休」把 '+names+' 改回加班費，再另外處理。';
+    else if(legal!==ot.pay)compOtBlock='打卡加班費已選「不採用」，不能再從中扣補休時數：請先把 '+names+' 改回加班費。';
+    else{
+      decide('compOt','加班改給補休','員工選擇並經主任同意，'+names+' 改給補休，不發這部分加班費。到期或離職沒休完，要按加班當日的標準折發工資。',cut,JSON.stringify({v:1,hr,compOt}),true);
+      reviews.at(-1).opts=[['ok','確認改給補休']];
+      otPay-=cut;otNote+=(otNote?'；':'')+names+' 改給補休，減 '+N(cut)+' 元';
+    }
+  }
   if(school){
     const detail=(school.special?'寒暑假 '+school.vacationDays+'／'+pr.monthDays+' 日；'+(school.winterPriority?'先付休息日加班，餘額列津貼；':''):'保留原津貼與加班設定；')+(school.special&&(+e.summer||+e.otFixed)?'本月改以新規則計算，不疊加原設定的暑期津貼與定額；員工原設定保留。':'')+'核對實際工時、休息、全勤、獎金與員工約定：'+school.cfg.basis;
     decide('schoolRules','核對本月百宏薪資規則',detail,0,JSON.stringify({cfg:school.cfg,hr,legacySchoolRates:[e.summer,e.otFixed],days:r.days,manual:r.otEvents,results:schoolOT,...(restReduction?{restReduction}:{}),personal:ML.personal,ordinarySickD,late:L,perfect,...(restShort.length?{restShort:restShort.map(x=>[x.date,x.late,x.early,x.status,x.sig])}:{}),overrides:r.overrides,sched:e.sched,seasons:state.settings.seasons,holidays:state.settings.holidays}),true);
@@ -3301,6 +3561,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const ap=arr=>arr.map(([l,v])=>{if(![REST_LEAVE_WAGE_LABEL,ANNUAL_YEAR_CLAW_LABEL].includes(l)&&ov[l]!=null&&ov[l]!==''){ovList.push(l);return [l,+ov[l]];}return [l,v];});
   earnings=ap(earnings);deducts=ap(deducts);
   const floorBlock=msg=>{leavePayrollBlocks.push(msg);warns.push(msg);};
+  if(compOtBlock)floorBlock(compOtBlock);
   if(restLeaveReviewDays.length&&ov[REST_LEAVE_WAGE_LABEL]!=null&&ov[REST_LEAVE_WAGE_LABEL]!=='')floorBlock('休息日請假時段工資不可覆寫，請清除覆寫後逐日核對。');
   if(hrly&&pr.employed&&!r.confirmed){
     const missing=(r.days||[]).filter(d=>d&&unresolvedHourlyWorkedHours(e,d));
@@ -3435,7 +3696,7 @@ function computeLive(e,ym,r,budgetEvidence=null){
   const absence={absentDays:A.absent,pendingDays:A.pending,offsetH:D2(L.offsetDays*HPD),pendingH:D2(A.pendingH),absentH:D2(A.absentH),lateMin:L.totalMin+L.waivedMin,missing:A.missing,total:D2(A.pendingH+A.absentH+(L.totalMin+L.waivedMin)/60)};
   const hoursInfo=hrly?{rate:hr,regH:D2(A.regH+(+r.att.extraHours||0)),extraH:D2(+r.att.extraHours||0),holidayH:D2(A.holidayH),offH:D2(A.offH),paidLeaveH:D2(ML.paidLeave),annualH:D2(annualH),
     halfH:D2((sickHalf+menOwn)*HPD),typhoonH:D2(typhoonPaid?A.typhoonH:0),typhoonWorkH:D2(A.typhoonWorkH)}:null;
-  return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(protectedDays?{annualReserveNoLegacy:true}:{}),...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
+  return {...(extraBudgetStatus?{extraBudgetStatus}:{}),annualAdvancePolicy:1,...(compOt.length&&!compOtBlock?{compOt}:{}),...(protectedDays?{annualReserveNoLegacy:true}:{}),...(A.rotatingPaidDates?{rotatingPaidDates:A.rotatingPaidDates}:{}),...(A.mappedHolidayHours?{mappedHolidayHours:A.mappedHolidayHours}:{}),schoolSplitActive:!!schoolOT,restLeaveReviewDays,restShort:restShort.map(({sig,...details})=>details),restReduction,pensionCanReview:pr.employed&&(pw>0||+e.pensionSelf>0||!!r.pensionBasis),pensionReviewNeeded,pensionBasis,leavePayrollBlocks,deferredNeeds,deferredDetails,settlementBlocked:deferredNeeds.length>0||leavePayrollBlocks.length>0,negNotes,hoursInfo,customE,customD,reviews,pendingReviews:reviews.filter(x=>x.st==='pending').length,payType:hrly?'hourly':'monthly',earnings,deducts,gross,totalDed,net:gross-totalDed,perfectStatus,perfectNote,annualLeft,annualPay,payDays:D2(payDays),payNotes,otNote,warns,
     lateExactPolicy:1,
     slipAttendance:slipAttendanceDetails(e,ym,r,ordinary,ML,restDates,restLeaveDates,restShort,L.offsetDays>0?LS.lateByDate[ym]||[]:[],reviews.some(x=>x.key==='lateOffset'&&x.st==='pending'),annualWhole.map(x=>x.date)),hr,dw:annualDw,payDayWage:dw,wage:monthRegularWage,ot:{weekday:ot.weekday,rest:ot.rest,holiday:ot.holiday,offday:ot.offday,pay:ot.pay,count:ot.count,hours:ot.hours,ext:ot.ext},
     typhoon:{days:A.typhoon,h:D2(A.typhoonH),workH:D2(A.typhoonWorkH)},attend:{sched:A.sched,worked:A.worked,workH:D2(A.workH),regH:D2(A.regH+(+r.att.extraHours||0)),holidayWork:A.holidayWork,hasDays:(r.days||[]).length>0},absence,
@@ -5426,7 +5687,7 @@ function clearSensitiveDom(){
     'wbPayDiffBody','wbMetrics','wbListCount','wbList',
     'calHubPeople','empList','empSearchCount',
     'attBody','attLeaveSyncStatus',
-    'ldEmployee','ldList','ldPreview','ldFeedback',
+    'ldEmployee','ldList','ldPreview','ldFeedback','hrBody',
     'adjBody','slips','statRow','slipEmployee','slipPickerStatus','leaveCloseStatus',
     'leaveBody','leaveBanner','quickOut',
     'histBody','logBody','annualAttendanceReport',
@@ -6745,6 +7006,7 @@ function validateState(s){if(!isRecord(s)||s.version!==3||!isRecord(s.settings)|
   const links=s.settings.leaveJournalLinks;
   if(links!==undefined&&(!isRecord(links)||Object.entries(links).some(([uid,b])=>!/^leave_[A-Za-z0-9_-]{16,80}$/.test(uid)||!isRecord(b)||Object.keys(b).some(k=>k!=='employeeId'&&k!=='empNo')||typeof b.employeeId!=='string'||!b.employeeId||b.employeeId.trim()!==b.employeeId||
     (Object.hasOwn(b,'empNo')&&(typeof b.empNo!=='string'||!b.empNo||b.empNo.trim()!==b.empNo)))))throw Error('請假帳號對應資料格式不完整');
+  if(s.settings.hrBook!==undefined&&!validHrBook(s.settings.hrBook))throw Error('提醒、獎懲與補休紀錄格式不完整');
   const stack=[s];while(stack.length){const x=stack.pop();if(x&&typeof x==='object')for(const [k,v]of Object.entries(x)){if(typeof v==='number'&&!Number.isFinite(v))throw new Error('資料含非有限數值，未讀取');if(['__proto__','prototype','constructor'].includes(k))throw new Error('資料含不安全欄位');if(v&&typeof v==='object')stack.push(v);}}
   for(const e of s.employees){if(e.calendarPlans!=null&&(!isRecord(e.calendarPlans)||Object.values(e.calendarPlans).some(p=>!isRecord(p)||!Array.isArray(p.rows)||p.rows.some(x=>!isRecord(x)))))throw new Error('年度假日映射格式錯誤');if(e.leaveWageBases!=null&&(!isRecord(e.leaveWageBases)||Object.values(e.leaveWageBases).some(b=>!isRecord(b)||!Array.isArray(b.history))))throw new Error('遞延工資基準資料格式錯誤');if(e.sched!=null&&!isRecord(e.sched))throw new Error('排班資料格式錯誤');if(e.fixedItems!=null&&(!Array.isArray(e.fixedItems)||e.fixedItems.some(x=>!isRecord(x))))throw new Error('固定薪資項目格式錯誤');}
   for(const [ym,M]of Object.entries(s.months)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)||!isRecord(M)||Object.values(M).some(r=>!isRecord(r)))throw new Error('月份資料格式錯誤');
