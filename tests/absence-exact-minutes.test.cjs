@@ -4,7 +4,7 @@ const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),
 const src=html.split('<script>')[1].split('</script>')[0];
 const nodes=new Map(),get=id=>nodes.get(id)||nodes.set(id,{value:'',style:{},innerHTML:'',classList:{add(){},remove(){}},addEventListener(){},appendChild(){},querySelector(){return null;}}).get(id);
 let approve=true,dialog='';
-const c=vm.createContext({confirm:message=>{dialog=message;return approve;},document:{getElementById:get,createElement:()=>get('created'),addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(){}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,Intl,location:{origin:'http://127.0.0.1'}});
+const c=vm.createContext({prompt:()=>'合成測試更正',confirm:message=>{dialog=message;return approve;},document:{getElementById:get,createElement:()=>get('created'),addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,body:{appendChild(){}}},window:{addEventListener(){}},localStorage:{getItem:()=>null},console,TextEncoder,TextDecoder,Blob,Intl,location:{origin:'http://127.0.0.1'}});
 vm.runInContext(src.slice(0,src.indexOf('function bootUI()')),c);
 const run=s=>vm.runInContext(s,c),json=s=>JSON.parse(run('JSON.stringify('+s+')'));
 get('pYear').value='2026';get('pMonth').value='11';
