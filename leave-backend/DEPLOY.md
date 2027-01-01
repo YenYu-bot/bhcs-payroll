@@ -52,3 +52,9 @@ bash leave-backend/deploy.sh functions bhcs-leave
 - 正式申請以 `submitFormalLeave` 為唯一寫入入口。Firestore 規則拒絕舊版直接新增正式單，試用帳號的直接新增及既有假單的查閱、核准、撤回、補件與結案不變。正式員工以已驗證的請假會員帳號識別，不依使用者自填姓名或工號。各日先查原有正式單，並以伺服器私有的日期文件讓重疊的提交互斥；多日和附件同一交易。不需要遷移、回填或更動既有假單。其他員工同日的名額提醒不變。
 - 正式專案必須另外授權部署。先由維運人員檢查既有 owner/date 索引，為新函式核准專用寫入身分 `leave-submit-runtime` 和執行所需 Firestore 權限，不提升登入橋接的讀取身分權限。先在獨立測試環境核對密集重送、跨月、隔離、舊分頁、安全規則與附件；正式發布需協調函式、規則和員工 Hosting 同一維護窗口，避免舊分頁仍走已停用的寫入路徑。不更新其他 Firebase 專案、正式資料或設定。
 - 額外測試：在隔離測試目錄安裝上述 Firebase SDK、rules-unit-testing，另安裝與函式一致的 `firebase-admin@13.7.0`。本機 Firestore Emulator 必須只在 loopback，使用 `demo-bhcs-leave`。執行 `NODE_PATH=<測試目錄>/node_modules firebase emulators:exec --only firestore --project demo-bhcs-leave 'node tests/leave-backend/formal-request-emulator.cjs --baseline && node tests/leave-backend/formal-request-emulator.cjs'`。預期基底 4 張假單／實際薪資帶入 2 筆，修正後 2 張／2 筆。基底模式會從 Git 取 `b0625eb` 的規則及薪資原始碼，故本機需含該 commit。
+
+## 事由、代理人、交接與 2027 年產育假別（2027-01，函式與 Hosting 尚未發布）
+
+- 正式假單多了三個選填欄位：`reason`（200 字內）、`deputy`（40 字內）、`handover`（400 字內）。生理假不收事由。新增假別 `prenatal`（產檢假）、`paternity`（陪產檢及陪產假）、`maternity`（產假／流產假）、`parentalCare`（育兒假）。
+- **發布順序：先 functions，再 hosting。** 舊函式會略過新欄位、拒絕新假別；新函式接受舊頁面，所以先換函式不會中斷。Firestore 規則與索引不必更動。
+- 薪資帳：產檢、陪產以「婚喪公假」（照給、不扣全勤）帶入；產假與育兒假要看年資與日曆，由主管人工登記後按「已人工處理」。

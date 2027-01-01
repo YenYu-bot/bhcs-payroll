@@ -6,7 +6,7 @@
 .leave-portal h3,.leave-portal h4{margin:0 0 10px}.leave-portal p{margin:6px 0 12px}
 .leave-portal form{display:grid;gap:10px;max-width:36em;margin-bottom:24px}
 .leave-portal label{display:grid;gap:4px;font-weight:650}
-.leave-portal button,.leave-portal input,.leave-portal select{font:inherit;min-height:44px;border:1px solid #789396;border-radius:8px;padding:6px 10px;color:#183139;background:#fff;max-width:100%;box-sizing:border-box}
+.leave-portal button,.leave-portal input,.leave-portal select,.leave-portal textarea{font:inherit;min-height:44px;border:1px solid #789396;border-radius:8px;padding:6px 10px;color:#183139;background:#fff;max-width:100%;box-sizing:border-box}
 .leave-portal button{cursor:pointer;color:#fff;background:#105866;border-color:#105866;width:fit-content}.leave-portal button:disabled{opacity:.6;cursor:wait}
 .leave-portal button.alt{color:#183139;background:#f4f7f7;border-color:#789396}.leave-portal :focus-visible{outline:3px solid #9a5a07;outline-offset:2px}
 .leave-portal .lv-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
@@ -41,3 +41,7 @@
 .lv-submit-feedback:is([data-state="uncertain"],[data-state="duplicate"],[data-state="notice"]){color:#694212;background:#fff5df;border-color:#a47227}
 .leave-portal .lv-submit-feedback p{margin:3px 0 0}
 .lv-submit-feedback a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:700;text-underline-offset:.22em}
+
+.leave-portal textarea{width:100%;resize:vertical}
+.leave-portal [hidden]{display:none!important}
+.lv-note{white-space:pre-wrap;overflow-wrap:anywhere}

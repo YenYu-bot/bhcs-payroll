@@ -1,7 +1,15 @@
-import {submitFormalLeave} from './formal-submit.mjs';
+import {submitFormalLeave} from './formal-submit.mjs?v=leave-notes-1';
 import {datesBetween,elapsedMinutes,occupiedMessage} from './request-dates.mjs';
 const sdk='https://www.gstatic.com/firebasejs/10.12.2/';
-const types={annual:'特休',personal:'一般事假',sick:'普通傷病假',family:'家庭照顧假',carePersonal:'照顧家人事假',paidLeave:'婚／喪／公假',menstrual:'生理假',protectedSick:'其他不扣全勤病假（由主管核對）'};
+const types={annual:'特休',personal:'一般事假',sick:'普通傷病假',family:'家庭照顧假',carePersonal:'照顧家人事假',paidLeave:'婚／喪／公假',menstrual:'生理假',protectedSick:'其他不扣全勤病假（由主管核對）',prenatal:'產檢假',paternity:'陪產檢及陪產假',maternity:'產假／流產假',parentalCare:'育兒假'};
+// 2027 年的產育假別：只開放給正式帳號；說明依手冊附錄，日數與給薪由主管核對。
+const newTypes=['prenatal','paternity','maternity','parentalCare'];
+const typeHints={annual:'',personal:'一般事假要寫明理由。',sick:'事由可留空，不必寫病名。',menstrual:'不必寫事由，也不必附證明。',
+  prenatal:'7 日，工資照給。請備妥媽媽手冊或產檢證明。',paternity:'14 日，工資照給。請備妥媽媽手冊或出生證明。',
+  maternity:'產假依曆連續計算，一次最多送 14 天。請先送第一段，並在交接說明寫整段起訖日，主管會跟你確認後續日期。',
+  parentalCare:'以整日請。請在事由寫明子女出生日期、已請過的育兒假日數，以及需要親自照顧的原因。'};
+// 依法給予的假別不受同日名額限制
+const noQuota=new Set(['sick','menstrual','family','carePersonal','paidLeave','protectedSick',...newTypes]);
 const labels={pending:'待審核',needsProof:'待補證明',approved:'已核准，待核對考勤',applied:'已核准，已帶入考勤',manual:'已核准，主管已人工處理',rejected:'未核准',withdrawn:'已撤回'};
 const rejectionReasons=Object.freeze({"wrongDateOrHours":"日期或時段有誤，請修正後重新申請。","wrongLeaveType":"假別有誤，請改用正確假別重新申請。","duplicateRequest":"這張假單與既有申請重複，請查看原假單。","discussWithManager":"這張假單需要另行確認，請聯絡主管。"});
 const rejectionLabel=code=>Object.hasOwn(rejectionReasons,code)?rejectionReasons[code]:'';
@@ -283,6 +291,9 @@ export async function mountLeave(root,mode,integrate,settlement){
     box.dataset.status=d.status;
     const state=make('span',labels[d.status]||'待核對');state.className='lv-status';
     const detail=make('p');detail.append(value(d.minutes?d.start+'–'+d.end+'（時段 '+d.minutes+' 分鐘，依班表核對）':'整班'), ' ｜ ',state);box.append(detail);
+    for(const [key,title] of [['reason','事由'],['deputy','代理人'],['handover','交接說明']]){
+      if(typeof d[key]==='string'&&d[key]){const p=make('p',title+'：'+d[key]);p.className='lv-note';box.append(p);}
+    }
     const bar=make('div');bar.className='lv-actions';const photo=make('div');box.append(bar,photo);
     const proofOnline=d.scope!=='production'||d.proofOnline===true;
     if(proofOnline)bar.append(button('查看證明',()=>action(async token=>{await showProof(id,photo,token);return '證明查閱完成。';}),true));
@@ -360,7 +371,8 @@ export async function mountLeave(root,mode,integrate,settlement){
     from.type=to.type='date';from.required=true;
     const details=step('2. 選假別與時段');
     const type=field(details,'假別',make('select'));
-    for(const [k,v] of Object.entries(types)){const o=make('option',v);o.value=k;type.append(o);}
+    for(const [k,v] of Object.entries(types)){if(newTypes.includes(k)&&member.formalPayroll!==true)continue;const o=make('option',v);o.value=k;type.append(o);}
+    const typeHint=make('p');typeHint.setAttribute('aria-live','polite');details.append(typeHint);
     const mode=field(details,'請假時段',make('select'));for(const [k,v] of [['full','整班'],['part','部分時段']]){const o=make('option',v);o.value=k;mode.append(o);}
     const part=make('div');part.hidden=true;details.append(part);
     const start=field(part,'開始時間（每天相同）',make('input')),end=field(part,'結束時間（每天相同）',make('input'));
@@ -399,7 +411,22 @@ export async function mountLeave(root,mode,integrate,settlement){
     f.append(make('p','選多天可一次送出，主管逐日核對。各天時段不同時，請分次送出。'));
     if(cfg.checkDateOccupancy!==true)f.append(make('p','同日請假名額請先至櫃台登記冊確認。'));
     const online=member.formalPayroll!==true||member.formalProofOnline===true;
-    const attach=make('details');attach.className='lv-attach';attach.hidden=!online;attach.append(make('summary','3. 附證明（如果需要）'));f.append(attach);
+    // 事由、代理人與交接：試用帳號仍走舊的寫入路徑，不收這三項。
+    const noteStep=step('3. 事由與交接');noteStep.hidden=member.formalPayroll!==true;
+    const reasonRow=make('div');noteStep.append(reasonRow);
+    const reason=field(reasonRow,'事由',make('textarea')),deputy=field(noteStep,'職務代理人（選填）',make('input')),handover=field(noteStep,'交接說明（選填）',make('textarea'));
+    reason.maxLength=200;reason.rows=2;deputy.maxLength=40;handover.maxLength=400;handover.rows=3;
+    deputy.placeholder='已經說好的代理人姓名';handover.placeholder='例：哪一班、進度到哪裡、要帶的教材。請不要寫學生的健康或家庭狀況。';
+    const typeChanged=()=>{
+      typeHint.textContent=typeHints[type.value]||'';
+      reason.required=!noteStep.hidden&&['personal','parentalCare'].includes(type.value);
+      reasonRow.hidden=type.value==='menstrual';
+      if(type.value==='parentalCare'){mode.value='full';mode.onchange();}
+      mode.disabled=type.value==='parentalCare';
+    };
+    type.onchange=typeChanged;typeChanged();
+    const notes=()=>noteStep.hidden?{}:{...(type.value==='menstrual'?{}:{reason:value(reason.value).trim()}),deputy:value(deputy.value).trim(),handover:value(handover.value).trim()};
+    const attach=make('details');attach.className='lv-attach';attach.hidden=!online;attach.append(make('summary',(noteStep.hidden?'3':'4')+'. 附證明（如果需要）'));f.append(attach);
     attach.append(make('p','可現在拍照或稍後補件。同一張照片會附在這次勾選的每一天；若證明不同，請分次送出。'));
     const file=online?photoFields(attach):{file:()=>null,clear:()=>{}};
     if(!online)f.append(make('p','如需請假證明，請至櫃台核對；此入口暫不收照片。'));
@@ -431,7 +458,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         fieldName?'請檢查「'+fieldName+'」再送出。':'請檢查表單中標示的欄位。');
     },true);
     const submission={
-      get fields(){return [...f.querySelectorAll('input, select')];},
+      get fields(){return [...f.querySelectorAll('input, select, textarea')];},
       show,error(e){
         const code=e?.code;
         const state=code==='leave/unknown-result'?'uncertain':code==='leave/duplicate'?'duplicate':'error';
@@ -446,9 +473,10 @@ export async function mountLeave(root,mode,integrate,settlement){
       const chosen=all.length===1?all:checks.filter(x=>x.checked).map(x=>x.value);
       if(!chosen.length||chosen.some(x=>!all.includes(x)))throw Error('請勾選至少一個實際有排班的日期。');
       attemptDates=chosen;
+      if(reason.required&&!value(reason.value).trim())throw Error('請寫明請假事由。');
       const partial=mode.value==='part',m=partial?elapsedMinutes(start.value,end.value):0;
       const entries=chosen.map(date=>({...(member.formalPayroll===true?{scope:'production',proofOnline:online,...(['empNo','journalName'].includes(member.payrollMatch)?{payrollMatch:member.payrollMatch}:{})}:{}),owner:user.uid,employeeId:member.employeeId,employeeLabel:member.label,date,type:type.value,minutes:m,start:partial?start.value:'',end:partial?end.value:'',status:'pending',proofRequired:false}));
-      const payload=JSON.stringify(entries);
+      const payload=JSON.stringify([entries,notes()]);
       const current=async docs=>Promise.all(docs.map(doc=>get(doc).catch(e=>{if(e.code==='permission-denied')return null;throw e;})));
       let existing=await current(docIds);
       if(docIds.length&&submittedJson!==payload){
@@ -458,7 +486,7 @@ export async function mountLeave(root,mode,integrate,settlement){
       if(existing.some(d=>d?.exists())&&!existing.every(d=>d?.exists()))throw Object.assign(Error('請先查看申請進度，確認哪些日期已送出。'),{code:'leave/unknown-result'});
       if(!existing.length||!existing.every(d=>d?.exists())){
         let occupied;
-        try{occupied=cfg.checkDateOccupancy===true?await checkDates(user,chosen):[];}catch(e){
+        try{occupied=cfg.checkDateOccupancy===true&&!noQuota.has(type.value)?await checkDates(user,chosen):[];}catch(e){
           if(!alive(token))return;
           // An outage in a staffing advisory must never block filing leave.
           const missing='無法核對同日請假狀態，請至櫃台登記冊確認。';
@@ -474,7 +502,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         if(!alive(token))return;
         if(member.formalPayroll===true){
           await submitFormalLeave({endpoint:cfg.journalExchangeUrl.replace(/exchangeJournalLogin$/,'submitFormalLeave'),user,
-            dates:chosen,type:type.value,start:partial?start.value:'',end:partial?end.value:'',bytes});
+            dates:chosen,type:type.value,start:partial?start.value:'',end:partial?end.value:'',bytes,notes:notes()});
         }else{
           if(!docIds.length){docIds=entries.map(()=>fs.doc(requests));submittedJson=payload;}
           const batch=fs.writeBatch(db);
@@ -487,7 +515,7 @@ export async function mountLeave(root,mode,integrate,settlement){
         }
       }
       docIds=[];submittedJson='';
-      f.reset();mode.onchange();attach.open=false;dateChanged();summary.textContent='先選開始日期。';
+      f.reset();mode.onchange();typeChanged();attach.open=false;dateChanged();summary.textContent='先選開始日期。';
       // History is independent of the confirmed submission, even if refreshing it fails.
       if(alive(token))void refreshList(token).catch(()=>{});
       const otherMonths=[...new Set(chosen.map(date=>date.slice(0,7)))].filter(ym=>ym!==listMonth?.value);
