@@ -1644,29 +1644,31 @@ function ldPreview(){
 }
 /* ===== 提醒、獎懲與補休 ===== */
 // 全部存在 settings.hrBook，跟薪資一起加密與同步：
-// reminders[員工][月份]、ot[員工]['日期|類別']={no 申請單號, comp 補休分鐘}、uses 補休使用、records 獎懲。
+// reminders[員工][月份]、ot[員工]['日期|類別']={no 申請單號, comp 補休分鐘}、uses 補休使用、records 獎懲、warnings 其他書面提醒。
 const HR_LATE_LIMIT=15;
 const HR_LEVELS=['嘉獎','小功','大功','申誡','小過','大過'],HR_PENALTY=new Set(['申誡','小過','大過']);
 const HR_METHODS=['當面簽收','通訊軟體','電子郵件','書面郵寄'];
+const HR_NOTICE={signed:'本人簽收',read:'工作通訊軟體已讀',refused:'拒簽，已告知並記錄',other:'其他證明'};
 const HR_CLAUSES=['第 27 條第 1 款（嘉獎）','第 27 條第 2 款（小功）','第 27 條第 3 款（大功）','第 28 條第 1 款（申誡）','第 28 條第 2 款（小過）','第 28 條第 3 款（大過）','第 28 條第 4 款'];
 const HR_USES={leave:'休補休',late:'抵遲到早退',pay:'折發工資'};
 const hrDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&pd(s)!=null&&fd(pd(s))===s;
 const hrMonthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
-// 獎懲紀錄的依據：遲到月份和所用的提醒月份，或折合用掉的申誡。用來避免重複計入。
-function validHrBasis(x){return isRecord(x)&&(x.late===undefined||hrMonthOk(x.late)&&hrMonthOk(x.reminder))&&(x.records===undefined||Array.isArray(x.records)&&x.records.every(id=>typeof id==='string'&&id.length<=40));}
+// 獎懲紀錄的依據：遲到月份和所用的提醒月份、折合用掉的申誡，或用掉的書面提醒（id，遲到提醒寫成 late:月份）。用來避免重複計入。
+function validHrBasis(x){return isRecord(x)&&(x.late===undefined||hrMonthOk(x.late)&&hrMonthOk(x.reminder))&&[x.records,x.warnings].every(l=>l===undefined||Array.isArray(l)&&l.every(id=>typeof id==='string'&&id.length<=40));}
 function validHrBook(b){
   const text=(v,n)=>typeof v==='string'&&v.length<=n,min=v=>Number.isSafeInteger(v)&&v>0&&v<=100000;
   const maps=x=>x===undefined||isRecord(x)&&Object.values(x).every(isRecord),lists=x=>x===undefined||Array.isArray(x)&&x.every(isRecord);
-  if(!isRecord(b)||!maps(b.reminders)||!maps(b.ot)||!lists(b.uses)||!lists(b.records))return false;
+  if(!isRecord(b)||!maps(b.reminders)||!maps(b.ot)||!lists(b.uses)||!lists(b.records)||!lists(b.warnings))return false;
   return Object.values(b.reminders||{}).every(m=>Object.entries(m).every(([ym,x])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)&&isRecord(x)&&hrDay(x.date)&&text(x.method,20)&&Number.isFinite(x.min)))&&
     Object.values(b.ot||{}).every(m=>Object.entries(m).every(([k,x])=>/^\d{4}-\d{2}-\d{2}\|(weekday|rest)$/.test(k)&&isRecord(x)&&text(x.no??'',40)&&(x.comp===undefined||min(x.comp))))&&
     (b.uses||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&min(x.min)&&Object.hasOwn(HR_USES,x.kind))&&
-    (b.records||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&HR_LEVELS.includes(x.level)&&(!x.event||hrDay(x.event))&&(x.basis===undefined||validHrBasis(x.basis))&&['clause','fact','evidence','statement','decision'].every(k=>text(x[k]??'',1000)));
+    (b.records||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&HR_LEVELS.includes(x.level)&&(!x.event||hrDay(x.event))&&(x.basis===undefined||validHrBasis(x.basis))&&['clause','fact','evidence','statement','decision'].every(k=>text(x[k]??'',1000)))&&
+    (b.warnings||[]).every(x=>text(x.id,40)&&text(x.emp,200)&&hrDay(x.date)&&Object.hasOwn(HR_NOTICE,x.method)&&['fact','action','proof'].every(k=>text(x[k]??'',1000)));
 }
 function hrBook(write){
   const b=state.settings?.hrBook;
-  if(!write)return {reminders:b?.reminders||{},ot:b?.ot||{},uses:b?.uses||[],records:b?.records||[]};
-  const next=state.settings.hrBook??={};next.reminders??={};next.ot??={};next.uses??=[];next.records??=[];return next;
+  if(!write)return {reminders:b?.reminders||{},ot:b?.ot||{},uses:b?.uses||[],records:b?.records||[],warnings:b?.warnings||[]};
+  const next=state.settings.hrBook??={};next.reminders??={};next.ot??={};next.uses??=[];next.records??=[];next.warnings??=[];return next;
 }
 const hrId=()=>b64(crypto.getRandomValues(new Uint8Array(12)));
 // 次月起 6 個月內，最遲加班當年度 12/31；先離職的以離職日為準。
@@ -1715,11 +1717,29 @@ function hrWithinYear(x,day){return x.basis?.late?x.basis.late>=hrAddMonths(day.
 function hrActive(book,eid){return (book.records||[]).filter(x=>x.emp===eid&&!x.voided);}
 // 這個月超過 15 分鐘時，找一年內已給本人、還沒拿來記過申誡的最近一次提醒
 function hrLateBasis(book,eid,ym){
-  const mine=hrActive(book,eid),recorded=mine.find(x=>x.basis?.late===ym)||null,used=new Set(mine.map(x=>x.basis?.reminder).filter(Boolean)),from=hrAddMonths(ym,-11),end=fd(ymRange(ym).end-DAY);
+  const mine=hrActive(book,eid),recorded=mine.find(x=>x.basis?.late===ym||x.basis?.warnings?.includes('late:'+ym))||null,used=new Set(mine.flatMap(x=>[x.basis?.reminder,...(x.basis?.warnings||[]).filter(k=>k.startsWith('late:')).map(k=>k.slice(5))]).filter(Boolean)),from=hrAddMonths(ym,-11),end=fd(ymRange(ym).end-DAY);
   const all=Object.entries(book.reminders?.[eid]||{}).filter(([m,x])=>m>=from&&m<ym&&x.min>HR_LATE_LIMIT).sort(([a],[b])=>b.localeCompare(a));
   const free=all.filter(([m])=>!used.has(m)),ready=free.find(([,x])=>x.date<=end);
   const pick=ready||free[0]||all[0];
   return {recorded,month:pick?.[0]||'',reminder:pick?.[1]||null,used:!!pick&&!free.length,ready:!!ready&&!recorded};
+}
+// 哪一筆獎懲用掉了這次書面提醒；那個月的遲到已經另外記過時也算，同一事由不重複
+function hrWarningUsed(book,eid,key){return hrActive(book,eid).find(x=>x.basis?.warnings?.includes(key)||key.startsWith('late:')&&[x.basis?.reminder,x.basis?.late].includes(key.slice(5)))||null;}
+// 還能計入累計的書面提醒，不分種類，以給本人的日期計。遲到早退的每月通知超過 15 分鐘才算。
+function hrWarnings(book,eid){
+  const late=Object.entries(book.reminders?.[eid]||{}).filter(([,x])=>x.min>HR_LATE_LIMIT).map(([m,x])=>({key:'late:'+m,date:x.date,text:m+' 遲到早退 '+x.min+' 分鐘'}));
+  const other=(book.warnings||[]).filter(x=>x.emp===eid&&!x.voided).map(x=>({key:x.id,date:x.date,text:x.fact}));
+  return [...late,...other].filter(x=>!hrWarningUsed(book,eid,x.key)).sort((a,b)=>a.date.localeCompare(b.date));
+}
+// 一年內滿三次書面提醒：回傳這三次，沒有就回傳 null
+function hrThreeWarnings(book,eid,cutoff){
+  const list=hrWarnings(book,eid).filter(x=>x.date<=cutoff);
+  for(const last of list){
+    if(last.date<=hrYearBefore(cutoff))continue;
+    const near=list.filter(x=>x.date>hrYearBefore(last.date)&&x.date<=last.date);
+    if(near.length>=3)return near.slice(0,3);
+  }
+  return null;
 }
 // 一年內還沒折合過的申誡（或小過）滿三次：回傳這三筆，沒有就回傳 null
 function hrThree(book,eid,level,cutoff){
@@ -1760,13 +1780,14 @@ function hrReminderText(e,ym,c){
   return [e.name+' 您好：',Number(ym.slice(0,4))+' 年 '+Number(ym.slice(5))+' 月的遲到、早退合計 '+hrLateMinutes(c)+' 分鐘，超過 15 分鐘。明細如下：',late.join('\n')||'（明細請見薪資單）',
     '依工作規則第 21 條，這張通知作為一次書面提醒。一年內（含這個月共 12 個月）再有一個月的遲到、早退合計超過 15 分鐘時，依第 28 條第 1 款辦理；處理前會先請您說明。','如果紀錄有誤，或有請假、公務等原因，請告訴主任更正。'];
 }
-let hrRecordDraft=null;
+let hrRecordDraft=null,hrWarnDraft=null;
+function hrDraftRecord(d){hrRecordDraft=d;renderHr();$('hrRecordForm')?.scrollIntoView({behavior:'smooth'});}
 function renderHr(){
   const body=$('hrBody');if(!body)return;
   const ym=curYM(),book=hrBook(),today=payrollTaipeiToday();
   const staff=state.employees.filter(e=>employment(e,ym).employed||Object.keys(book.ot[e.id]||{}).length||peekRec(e.id,ym));
   const calc=new Map(staff.map(e=>{try{return [e.id,hrCalc(e,ym)];}catch{return [e.id,null];}}));
-  body.replaceChildren(hrLateCard(staff,calc,ym,book,today),hrOtCard(staff,calc,ym,book),hrCompCard(staff,ym,book,today),hrRecordCard(ym,book,today));
+  body.replaceChildren(hrLateCard(staff,calc,ym,book,today),hrWarnCard(book,today),hrOtCard(staff,calc,ym,book),hrCompCard(staff,ym,book,today),hrRecordCard(ym,book,today));
 }
 function hrLateCard(staff,calc,ym,book,today){
   const card=hrCard('遲到提醒（'+ym+'）','抵充後遲到、早退合計仍超過 15 分鐘的人。列印或用通訊軟體傳給本人後，登記給本人的日期。'),rows=[];
@@ -1776,6 +1797,7 @@ function hrLateCard(staff,calc,ym,book,today){
     const act=[],comp=compLedger(e,book).rows.filter(x=>x.expires>=ym+'-01').reduce((n,x)=>n+x.left,0);
     if(done){
       act.push(hrEl('span',done.date+' 已提醒（'+done.method+'，'+done.min+' 分鐘）'),hrBtn('取消登記',()=>{
+        if(hrWarningUsed(book,e.id,'late:'+ym))return toast('這次提醒已據以記過，要先撤銷那筆獎懲紀錄');
         if(!confirm('取消 '+e.name+' '+ym+' 的提醒登記？'))return;
         delete hrBook(true).reminders[e.id][ym];hrSave('取消遲到提醒',done.date+' '+done.method,ym,e.id);}));
     }else{
@@ -1796,6 +1818,50 @@ function hrLateCard(staff,calc,ym,book,today){
     rows.push([e.name,[hrEl('b',min+' 分鐘'),hrEl('div',note)],last,act]);
   }
   card.append(hrTable(['員工','合計','一年內的提醒','處理'],rows,'這個月沒有人超過 15 分鐘。'));return card;
+}
+function hrWarnCard(book,today){
+  const card=hrCard('其他書面提醒','遲到、早退以外的書面提醒，給本人之後在這裡登記，同一件事只登記一次。一年內收到三次（含上面的遲到提醒，不論是否同類）符合第 28 條第 1 款；已經據以記過的不再計入。紀錄不會刪除，記錯時用「撤銷」並寫原因。');
+  const d=hrWarnDraft||{},form=hrEl('form',null,'leave-desk-form');form.id='hrWarnForm';
+  const who=hrSelect([['','請選員工'],...state.employees.map(e=>[e.id,e.name])],d.emp||''),date=hrInput('date',d.date||today),fact=hrInput('textarea',d.fact||'',1000),action=hrInput('textarea',d.action||'',1000),method=hrSelect(Object.entries(HR_NOTICE),d.method||'signed'),proof=hrInput('textarea',d.proof||'',1000);
+  const go=hrEl('button',d.id?'儲存修改':'登記提醒','btn primary sm');go.type='submit';
+  const details=hrEl('details');details.open=!!hrWarnDraft;
+  const letter=()=>{const e=emp(who.value);if(!e||!hrDay(date.value)||!fact.value.trim()||!action.value.trim()){toast('請先填員工、提醒日期、具體缺失和改善事項');return null;}
+    return [e.name+' 您好：','具體缺失：'+fact.value.trim(),'提醒或改善事項：'+action.value.trim(),'提醒日期：'+date.value,'這是一次書面提醒，依工作規則第 28 條計入一年內的次數。如果內容有誤，請告訴主任更正。'];};
+  form.append(hrField('員工',who),hrField('提醒日期（給本人的日期）',date),hrField('具體缺失',fact),hrField('提醒或改善事項',action),hrField('通知方式',method),hrField('通知證明（拒簽或其他證明必填，寫明經過）',proof),go,
+    hrBtn('列印提醒單',()=>{const x=letter();if(x)hrPrint('書面提醒',[...x,'簽收：　　　　　　　　　　日期：　　　年　　月　　日']);}),
+    hrBtn('複製文字',()=>{const x=letter();if(x)navigator.clipboard.writeText(x.join('\n')).then(()=>toast('已複製'),()=>toast('無法複製，請改用列印'));}));
+  if(hrWarnDraft)form.append(hrBtn('取消',()=>{hrWarnDraft=null;renderHr();}));
+  form.addEventListener('submit',ev=>{
+    ev.preventDefault();const e=emp(who.value),row={id:d.id||hrId(),emp:e?.id,date:date.value,fact:fact.value.trim(),action:action.value.trim(),method:method.value,proof:proof.value.trim(),at:new Date().toISOString()};
+    if(!e||!hrDay(row.date)||!row.fact||!row.action)return toast('請填員工、提醒日期、具體缺失和改善事項');
+    if(row.date>today)return toast('提醒日期不能是未來的日期');
+    if(['refused','other'].includes(row.method)&&!row.proof)return toast(row.method==='refused'?'拒簽時，請寫明怎麼告知本人和拒簽情形':'請寫明用什麼證明已經通知本人');
+    const b=hrBook(true);
+    if(b.warnings.some(x=>x.id!==row.id&&!x.voided&&x.emp===row.emp&&x.date===row.date&&x.fact===row.fact))return toast('同一件事已經登記過了');
+    if(d.id)b.warnings=b.warnings.map(x=>x.id===d.id?{...row,history:[...(x.history||[]),Object.fromEntries(Object.entries(x).filter(([k])=>k!=='history'))]}:x);else b.warnings.push(row);
+    hrWarnDraft=null;hrSave(d.id?'修改書面提醒':'登記書面提醒',row.date+' '+HR_NOTICE[row.method],row.date.slice(0,7),e.id);
+  });
+  details.append(hrEl('summary',d.id?'修改書面提醒':'登記書面提醒'),form);card.append(details);
+  const yearAgo=hrYearBefore(today);
+  for(const e of state.employees){
+    const free=hrWarnings(book,e.id).filter(x=>x.date>yearAgo&&x.date<=today),three=hrThreeWarnings(book,e.id,today);
+    if(!three){if(free.length)card.append(hrEl('p',e.name+'：一年內可計入的書面提醒 '+free.length+' 次（'+free.map(x=>x.date).join('、')+'）。'));continue;}
+    const days=three.map(x=>x.date).join('、'),line=hrEl('p',e.name+'：一年內收到書面提醒滿 3 次（'+days+'），符合第 28 條第 1 款。要不要記申誡，由主任決定。 ');
+    line.append(hrBtn('帶入獎懲紀錄',()=>hrDraftRecord({emp:e.id,level:'申誡',clause:HR_CLAUSES[3],event:three[2].date,basis:{warnings:three.map(x=>x.key)},fact:'一年內收到書面提醒累計三次，提醒日期：'+days+'。',evidence:three.map(x=>x.date+' '+x.text).join('；').slice(0,1000)})));
+    card.append(line);
+  }
+  const rows=[...book.warnings].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{
+    const act=[],used=!x.voided&&hrWarningUsed(book,x.emp,x.id);
+    if(x.voided)act.push('已撤銷：'+x.voided.reason);
+    else if(used)act.push(hrEl('span','已據以記'+used.level+'（'+used.date+'），不再計入','pill'));
+    else{
+      if(x.date<=yearAgo)act.push(hrEl('span','滿一年，不再計入','pill'));
+      else act.push(hrBtn('再犯同類，帶入獎懲紀錄',()=>hrDraftRecord({emp:x.emp,level:'申誡',clause:HR_CLAUSES[3],basis:{warnings:[x.id]},fact:(x.date+' 已書面提醒：'+x.fact).slice(0,900)+'。之後再犯：',evidence:x.date+' 書面提醒（'+HR_NOTICE[x.method]+'）'})));
+      act.push(hrBtn('修改',()=>{hrWarnDraft={...x};renderHr();$('hrWarnForm')?.scrollIntoView({behavior:'smooth'});}),hrBtn('撤銷',()=>{const why=prompt('撤銷原因：');if(!why?.trim())return;
+        const b=hrBook(true);b.warnings=b.warnings.map(y=>y.id===x.id?{...y,voided:{reason:why.trim().slice(0,400),at:new Date().toISOString()}}:y);if(hrWarnDraft?.id===x.id)hrWarnDraft=null;hrSave('撤銷書面提醒',x.date+'；'+why.trim(),x.date.slice(0,7),x.emp);}));
+    }
+    return [x.date,emp(x.emp)?.name||'（已移除的員工）',[hrEl('div',x.fact),hrEl('div','改善：'+x.action)],[hrEl('div',HR_NOTICE[x.method]),...(x.proof?[hrEl('div',x.proof)]:[])],act];});
+  card.append(hrTable(['日期','員工','缺失與改善事項','通知','處理'],rows,'還沒有其他書面提醒。'));return card;
 }
 function hrOtCard(staff,calc,ym,book){
   const card=hrCard('加班與申請單（'+ym+'）','依打卡和手動登記列出平日、休息日加班。填上加班申請單號；員工選擇並經主任同意時，可以改給補休（1 比 1）。國定假日與例假日出勤不在這裡處理。'),rows=[];
