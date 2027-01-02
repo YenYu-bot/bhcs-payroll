@@ -1721,10 +1721,10 @@ function hrLateBasis(book,eid,ym){
   const pick=ready||free[0]||all[0];
   return {recorded,month:pick?.[0]||'',reminder:pick?.[1]||null,used:!!pick&&!free.length,ready:!!ready&&!recorded};
 }
-// 一年內還沒折合過的申誡滿三次：回傳這三筆，沒有就回傳 null
-function hrThreeWarnings(book,eid,cutoff){
+// 一年內還沒折合過的申誡（或小過）滿三次：回傳這三筆，沒有就回傳 null
+function hrThree(book,eid,level,cutoff){
   const mine=hrActive(book,eid),used=new Set(mine.flatMap(x=>x.basis?.records||[]));
-  const list=mine.filter(x=>x.level==='申誡'&&!used.has(x.id)&&hrEvent(x)<=cutoff).sort((a,b)=>hrEvent(a).localeCompare(hrEvent(b)));
+  const list=mine.filter(x=>x.level===level&&!used.has(x.id)&&hrEvent(x)<=cutoff).sort((a,b)=>hrEvent(a).localeCompare(hrEvent(b)));
   for(const last of list){
     if(hrEvent(last)<=hrYearBefore(cutoff))continue;
     const near=list.filter(x=>hrWithinYear(x,hrEvent(last)));
@@ -1899,11 +1899,11 @@ function hrRecordCard(ym,book,today){
     return [e.name+'：'+HR_LEVELS.map(l=>[l,mine.filter(x=>x.level===l).length]).filter(([,n])=>n).map(([l,n])=>l+' '+n).join('、')];});
   if(tally.length)card.append(hrEl('p',year+' 年累計　'+tally.join('；')));
   const monthEnd=fd(ymRange(ym).end-DAY),cutoff=monthEnd>today?monthEnd:today;
-  for(const e of state.employees){
-    const three=hrThreeWarnings(book,e.id,cutoff);if(!three)continue;
-    const days=three.map(hrEvent).join('、'),line=hrEl('p',e.name+'：一年內申誡滿 3 次（'+days+'），符合第 28 條第 2 款。要不要記小過，由主任決定。 ');
+  for(const e of state.employees)for(const [from,to,n] of [['申誡','小過',2],['小過','大過',3]]){
+    const three=hrThree(book,e.id,from,cutoff);if(!three)continue;
+    const days=three.map(hrEvent).join('、'),line=hrEl('p',e.name+'：一年內'+from+'滿 3 次（'+days+'），符合第 28 條第 '+n+' 款。要不要記'+to+'，由主任決定。 ');
     line.append(hrBtn('帶入獎懲紀錄',()=>{
-      hrRecordDraft={emp:e.id,level:'小過',clause:HR_CLAUSES[4],event:hrEvent(three[2]),basis:{records:three.map(x=>x.id)},fact:'一年內申誡累計三次，事由發生日：'+days+'。',evidence:three.map(x=>x.date+' 申誡：'+x.clause).join('；').slice(0,1000)};renderHr();$('hrRecordForm')?.scrollIntoView({behavior:'smooth'});}));
+      hrRecordDraft={emp:e.id,level:to,clause:HR_CLAUSES[n+2],event:hrEvent(three[2]),basis:{records:three.map(x=>x.id)},fact:'一年內'+from+'累計三次，事由發生日：'+days+'。',evidence:three.map(x=>x.date+' '+from+'：'+x.clause).join('；').slice(0,1000)};renderHr();$('hrRecordForm')?.scrollIntoView({behavior:'smooth'});}));
     card.append(line);
   }
   const rows=[...book.records].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{
