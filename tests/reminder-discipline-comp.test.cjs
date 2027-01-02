@@ -86,7 +86,7 @@ assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[first],'2027-02'),['2026-1
 assert.deepEqual(basis({'2026-12':rem('2027-01-05'),'2027-01':rem('2027-02-05')},[first],'2027-02'),['2027-01',true,false,false],'the next reminder is');
 assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[{...first,voided:{reason:'x'}}],'2027-01'),['2026-12',true,false,false],'a voided record frees its reminder');
 // 申誡一年內滿三次：跨月、跨年、滿 12 個月的邊界、折合過的不再計
-const three=(records,cutoff)=>{r('book('+JSON.stringify({records})+')');return j(`(hrThreeWarnings(hrBook(),'w','${cutoff}')||[]).map(x=>x.id)`);};
+const three=(records,cutoff,level='申誡')=>{r('book('+JSON.stringify({records})+')');return j(`(hrThree(hrBook(),'w','${level}','${cutoff}')||[]).map(x=>x.id)`);};
 const A=rec1('a','2026-03-10'),B=rec1('b','2026-09-01'),C=rec1('c','2027-03-09');
 assert.deepEqual(three([C,A,B],'2027-03-31'),['a','b','c'],'across months and years');
 assert.deepEqual(three([A,B,{...C,event:'2027-03-10'}],'2027-03-31'),[],'a full 12 months later is outside');
@@ -103,6 +103,15 @@ assert.deepEqual(three([{...A,event:undefined},B,C],'2027-03-31'),['a','b','c'],
 const L=rec1('a','2026-04-02',{basis:{late:'2026-04',reminder:'2026-03'}});
 assert.deepEqual(three([L,B,rec1('c','2027-03-31')],'2027-03-31'),['a','b','c']);
 assert.deepEqual(three([L,B,rec1('c','2027-04-01')],'2027-04-30'),[]);
+// 小過一年內滿三次：同樣的一年內與不重複規則，和申誡分開算
+const M=(id,event,x={})=>rec1(id,event,{level:'小過',...x}),m1=M('m1','2026-03-10',{basis:{records:['a','b','c']}}),m2=M('m2','2026-12-31'),m3=M('m3','2027-03-09');
+assert.deepEqual(three([m1,m2,m3],'2027-03-31','小過'),['m1','m2','m3'],'across the new year');
+assert.deepEqual(three([m1,m2,m3],'2027-03-31'),[],'minor demerits are not warnings');
+assert.deepEqual(three([m1,m2,{...m3,event:'2027-03-10'}],'2027-03-31','小過'),[],'a full 12 months later is outside');
+assert.deepEqual(three([m1,m2,A],'2027-03-31','小過'),[]);
+const major=rec1('M','2027-03-09',{level:'大過',basis:{records:['m1','m2','m3']}});
+assert.deepEqual(three([m1,m2,m3,major,M('m4','2027-03-20')],'2027-03-31','小過'),[],'converted ones are not counted again');
+assert.deepEqual(three([m1,m2,m3,{...major,voided:{reason:'x'}}],'2027-03-31','小過'),['m1','m2','m3']);
 // 獎懲與提醒只是紀錄，薪資不變
 r('book({})');const before=j('live()');
 r(`book(${JSON.stringify({reminders:{w:{'2026-11':rem('2026-12-05')}},records:[A,B,C,minor]})})`);assert.deepEqual(j('live()'),before);
