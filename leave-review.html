@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>百宏｜待審假單</title>
+<link rel="stylesheet" href="./leave-public/portal.css?v=leave-review-1">
+</head>
+<body class="leave-page">
+<main class="leave-shell"><header><p class="eyebrow">百宏文教｜主管專用</p><h1>待審假單</h1><p>用主管的 Google 帳號登入，就能核准、不核准或要求補證明。</p></header>
+<section id="leave-root" class="leave-portal" aria-label="待審假單"><p role="status">正在開啟…</p></section></main>
+<script type="module">
+import {mountLeave} from './leave-public/portal.mjs?v=leave-review-1';
+const root=document.querySelector('#leave-root');
+mountLeave(root,'manager',null,null,{pendingOnly:true}).catch(()=>{root.textContent='暫時無法開啟，請檢查網路後重新整理，或到薪資系統的「請假登記」處理。';});
+</script>
+</body>
+</html>
