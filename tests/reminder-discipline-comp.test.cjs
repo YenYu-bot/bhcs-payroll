@@ -69,11 +69,48 @@ assert.equal(r('compPayout(w,compLedger(w).rows[0])'),Math.ceil(value*180/240-1e
 r("delete state.months['2026-12'].w.snapshot.compOt");
 assert.equal(r('compPayout(w,compLedger(w).rows[0])'),null);
 // 提醒文字與資料檢查
-assert.equal(r("hrPrevMonth('2027-01')"),'2026-12');
+assert.deepEqual(j("[hrAddMonths('2027-01',-1),hrAddMonths('2027-01',-11),hrAddMonths('2026-12',1)]"),['2026-12','2026-02','2027-01']);
+assert.deepEqual(j("[hrYearBefore('2027-01-10'),hrYearBefore('2028-02-29')]"),['2026-01-10','2027-02-28']);
+// 遲到：一年內（含當月共 12 個月）已給本人的提醒才算，用過的不重複
+const rem=(date,min=20)=>({date,method:'當面簽收',min});
+const basis=(reminders,records,ym)=>{r('book('+JSON.stringify({reminders:{w:reminders},records})+')');const x=j(`hrLateBasis(hrBook(),'w','${ym}')`);return [x.month,x.ready,x.used,!!x.recorded];};
+const rec1=(id,event,x={})=>({id,emp:'w',date:event,event,level:'申誡',clause:'c',fact:'f',...x});
+assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[],'2027-01'),['2026-12',true,false,false],'across the new year');
+assert.deepEqual(basis({'2026-03':rem('2026-04-05')},[],'2027-02'),['2026-03',true,false,false],'12th month still counts, months in between do not matter');
+assert.deepEqual(basis({'2026-03':rem('2026-04-05')},[],'2027-03'),['',false,false,false],'13th month does not');
+assert.deepEqual(basis({'2026-12':rem('2027-02-03')},[],'2027-01'),['2026-12',false,false,false],'given to the employee only after the month ended');
+assert.deepEqual(basis({'2026-12':rem('2027-01-05',15)},[],'2027-01'),['',false,false,false]);
+const first=rec1('a','2027-01-20',{basis:{late:'2027-01',reminder:'2026-12'}});
+assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[first],'2027-01'),['2026-12',false,true,true],'one month is punished once');
+assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[first],'2027-02'),['2026-12',false,true,false],'a used reminder is not counted again');
+assert.deepEqual(basis({'2026-12':rem('2027-01-05'),'2027-01':rem('2027-02-05')},[first],'2027-02'),['2027-01',true,false,false],'the next reminder is');
+assert.deepEqual(basis({'2026-12':rem('2027-01-05')},[{...first,voided:{reason:'x'}}],'2027-01'),['2026-12',true,false,false],'a voided record frees its reminder');
+// 申誡一年內滿三次：跨月、跨年、滿 12 個月的邊界、折合過的不再計
+const three=(records,cutoff)=>{r('book('+JSON.stringify({records})+')');return j(`(hrThreeWarnings(hrBook(),'w','${cutoff}')||[]).map(x=>x.id)`);};
+const A=rec1('a','2026-03-10'),B=rec1('b','2026-09-01'),C=rec1('c','2027-03-09');
+assert.deepEqual(three([C,A,B],'2027-03-31'),['a','b','c'],'across months and years');
+assert.deepEqual(three([A,B,{...C,event:'2027-03-10'}],'2027-03-31'),[],'a full 12 months later is outside');
+assert.deepEqual(three([A,B],'2027-03-31'),[]);
+assert.deepEqual(three([A,{...B,level:'小過'},C],'2027-03-31'),[]);
+assert.deepEqual(three([A,{...B,emp:'other'},C],'2027-03-31'),[]);
+assert.deepEqual(three([A,{...B,voided:{reason:'x'}},C],'2027-03-31'),[]);
+const D=rec1('d','2027-04-01'),minor={...rec1('m','2027-03-20'),level:'小過',basis:{records:['a','b','c']}};
+assert.deepEqual(three([A,B,C,minor,D],'2027-04-30'),[],'converted warnings are not counted again');
+assert.deepEqual(three([A,B,C,{...minor,voided:{reason:'x'}}],'2027-04-30'),['a','b','c']);
+assert.deepEqual(three([A,B,C],'2028-03-09'),[],'an old group stops showing after a year');
+assert.deepEqual(three([{...A,event:undefined},B,C],'2027-03-31'),['a','b','c'],'records without an event day use the decision day');
+// 因遲到記的申誡以月份計，含當月共 12 個月
+const L=rec1('a','2026-04-02',{basis:{late:'2026-04',reminder:'2026-03'}});
+assert.deepEqual(three([L,B,rec1('c','2027-03-31')],'2027-03-31'),['a','b','c']);
+assert.deepEqual(three([L,B,rec1('c','2027-04-01')],'2027-04-30'),[]);
+// 獎懲與提醒只是紀錄，薪資不變
+r('book({})');const before=j('live()');
+r(`book(${JSON.stringify({reminders:{w:{'2026-11':rem('2026-12-05')}},records:[A,B,C,minor]})})`);assert.deepEqual(j('live()'),before);
+r('book({})');
 r("w.base=36000;state.months={}");
-assert.match(r(`hrReminderText(w,'2026-12',live({${late}})).join('|')`),/2026-12-03：遲到 20 分.*第 21 條/);
+assert.match(r(`hrReminderText(w,'2026-12',live({${late}})).join('|')`),/2026-12-03：遲到 20 分.*第 21 條.*一年內（含這個月共 12 個月）/);
 const ok=b=>r('validHrBook('+JSON.stringify(b)+')');
 assert.equal(ok({reminders:{w:{'2026-12':{date:'2027-01-05',method:'當面簽收',min:20}}},records:[{id:'a',emp:'w',date:'2027-01-05',level:'申誡',clause:'x',fact:'y'}]}),true);
-for(const bad of [{records:{}},{records:[{id:'a',emp:'w',date:'2027-02-30',level:'申誡'}]},{records:[{id:'a',emp:'w',date:'2027-01-05',level:'開除'}]},{ot:{w:{'2026-12-02|holiday':{comp:60}}}},{ot:{w:{'2026-12-02|rest':{comp:-1}}}},{uses:[{id:'1',emp:'w',date:'2026-12-02',min:1.5,kind:'leave'}]},{uses:[{id:'1',emp:'w',date:'2026-12-02',min:1,kind:'gift'}]}])assert.equal(ok(bad),false,JSON.stringify(bad));
+for(const bad of [{records:{}},{records:[{id:'a',emp:'w',date:'2027-02-30',level:'申誡'}]},{records:[{id:'a',emp:'w',date:'2027-01-05',level:'開除'}]},{records:[{id:'a',emp:'w',date:'2027-01-05',level:'申誡',event:'2027-13-01'}]},{records:[{id:'a',emp:'w',date:'2027-01-05',level:'申誡',basis:{late:'2027-1',reminder:'2026-12'}}]},{records:[{id:'a',emp:'w',date:'2027-01-05',level:'小過',basis:{records:'a'}}]},{ot:{w:{'2026-12-02|holiday':{comp:60}}}},{ot:{w:{'2026-12-02|rest':{comp:-1}}}},{uses:[{id:'1',emp:'w',date:'2026-12-02',min:1.5,kind:'leave'}]},{uses:[{id:'1',emp:'w',date:'2026-12-02',min:1,kind:'gift'}]}])assert.equal(ok(bad),false,JSON.stringify(bad));
 assert.throws(()=>r("state.settings.hrBook={uses:{}};validateState(state)"),/提醒、獎懲與補休/);
 console.log('PASS: reminders, discipline records and compensatory leave; payroll is unchanged when unused.');
