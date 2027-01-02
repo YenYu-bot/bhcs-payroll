@@ -110,7 +110,14 @@ export function planApprovedAttendance(rows,inspect,hasApplied){
   return {ready,exceptions,stamp};
 }
 const sameAttendanceRequest=(a,b)=>['scope','status','owner','employeeId','employeeLabel','payrollMatch','date','type','minutes','start','end'].every(k=>a[k]===b[k]);
-export async function mountLeave(root,mode,integrate,settlement){
+// 待審清單：跨月份，只用兩個等於條件，不需要新的複合索引。
+export async function readPendingRequests(fs,requests){
+  const read=status=>fs.getDocsFromServer(fs.query(requests,fs.where('scope','==','production'),fs.where('status','==',status),fs.limit(200)));
+  const found=await Promise.all(['pending','needsProof'].map(read));
+  return {rows:found.flatMap(x=>x.docs).sort((a,b)=>a.data().date<b.data().date?-1:a.data().date>b.data().date?1:0),full:found.some(x=>x.docs.length===200)};
+}
+// pendingOnly：手機用的待審假單頁，只列出等主管處理的假單，不分月份、不碰薪資。
+export async function mountLeave(root,mode,integrate,settlement,{pendingOnly=false}={}){
   const cfg=await import('./config.mjs');
   const { staffOrigin, managerOrigin, config }=cfg;
   if(!config?.apiKey||config.projectId!=='bhcs-leave'||!/^https:\/\//.test(staffOrigin)||!/^https:\/\//.test(managerOrigin)||staffOrigin===managerOrigin||
@@ -570,8 +577,8 @@ export async function mountLeave(root,mode,integrate,settlement){
       let selectedMonth=month.value;
       const listControls=mode==='staff'?make('div'):controls;
       if(mode==='staff'){listControls.className='lv-actions';results.id='';listControls.id='leave-records';}
-      field(listControls,'請假月份',month);
-      const hint=make('p',mode==='staff'?'查看其他月份（含預先申請的假單），請切換月份。':'只顯示所選月份。要處理上個月的假單，請先切到對應的計薪月份。');
+      if(!pendingOnly)field(listControls,'請假月份',month);
+      const hint=make('p',pendingOnly?'核准只會更新假單，不會寫入考勤或薪資。匯入打卡後，再到薪資系統的「請假登記」帶入。':mode==='staff'?'查看其他月份（含預先申請的假單），請切換月份。':'只顯示所選月份。要處理上個月的假單，請先切到對應的計薪月份。');
       const scanBox=mode==='manager'&&settlement?.inspect?make('section'):null;
       let scanRev=0;
       async function scanAttendance(t,notice=''){
@@ -671,6 +678,19 @@ export async function mountLeave(root,mode,integrate,settlement){
         }
         if(response.size===50){const moreBtn=button('顯示更多',()=>mode==='staff'?void refreshList(token,true).catch(()=>{}):action(t=>refreshList(t,true)),true);moreBtn.classList.add('lv-more');results.append(moreBtn);}
       };
+      if(pendingOnly&&mode==='manager'){
+        refreshList=async t=>{
+          const current=++rev;
+          objectsClear();results.replaceChildren(make('p','正在讀取待處理的假單…'));
+          let found;
+          try{found=await readPendingRequests(fs,requests);}
+          catch(e){if(alive(t)&&current===rev)results.replaceChildren(make('p','暫時無法讀取假單，請按「重新整理假單」再試。'));throw e;}
+          if(!alive(t)||current!==rev)return;
+          objectsClear();results.replaceChildren(...found.rows.map(row=>card(row,user,refreshList)));
+          if(!found.rows.length)results.append(make('p','目前沒有等你處理的假單。'));
+          if(found.full)results.append(make('p','假單超過 200 張，處理完這些再重新整理。'));
+        };
+      }
       month.onchange=()=>{
         if((mode==='manager'&&busy)||!validMonth(month.value)){month.value=selectedMonth;return;}
         selectedMonth=month.value;
@@ -692,7 +712,7 @@ export async function mountLeave(root,mode,integrate,settlement){
       listControls.append(button('重新整理假單',()=>mode==='staff'?void refreshList(token).catch(()=>{}):action(async t=>{settlement?.invalidate();await refreshList(t);return '已重新整理。';}),true));
       controls.append(button('登出',()=>signOutAll(),true));
       if(mode==='staff')submitForm(user);
-      list(mode==='staff'?'我的申請進度':'正式員工假單',results);
+      list(mode==='staff'?'我的申請進度':pendingOnly?'等你處理的假單':'正式員工假單',results);
       if(mode==='staff')root.insertBefore(listControls,results);
       root.insertBefore(hint,results);
       if(historyNote)root.insertBefore(historyNote,results);
